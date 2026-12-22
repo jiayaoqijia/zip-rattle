@@ -1,0 +1,25 @@
+-- Copyright 2026 The zip-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌
+
+from RattleGenerated.Prelude use bit_xor, refl
+
+abbrev pub bit : ℕ → ℕ
+bit c = cond (eqb (c % 2) 0) (c / 2) (bit_xor (c / 2) 0xedb88320)
+
+abbrev pub nibble : ℕ → ℕ
+nibble c = bit (bit (bit (bit c)))
+
+abbrev pub byte : ℕ → ℕ → ℕ
+byte c b = nibble (nibble (bit_xor c b))
+
+abbrev pub fold : ℕ → List ℕ → ℕ
+fold c [] = c
+fold c (x ∷ xs) = fold (byte c x) xs
+
+pub chunks : (c : ℕ) (xs ys : List ℕ) → fold (fold c xs) ys ≡ fold c (xs ++ ys)
+chunks c [] ys = refl
+chunks c (x ∷ xs) ys = chunks (byte c x) xs ys

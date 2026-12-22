@@ -1,0 +1,27 @@
+-- Copyright 2026 The zip-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌
+
+use Rattle.zip_le.specs as le
+
+abbrev pub allowed : ℕ → ℕ → ℕ → ℕ → Bool → Bool
+allowed f m p n enabled =
+    ltb p 4294967295 && ltb n 4294967295 && ltb f 4096 && ltb (f % 2048) 16 && eqb (f % 2) 0 &&
+    cond (eqb m 0) (eqb (f % 8) 0 && eqb p n) (eqb m 8 && enabled)
+
+abbrev pub local : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool
+local f c p n crc packed size =
+    cond (leb 8 (f % 16))
+        (eqb c 0 && eqb p 0 && eqb n 0) (eqb c crc && eqb p packed && eqb n size)
+
+abbrev pub descriptor : List ℕ → ℕ → ℕ → ℕ → Bool
+descriptor xs crc packed size =
+    let at = cond (eqb (length xs) 16) 4 0 in
+    (eqb (length xs) 12 || (eqb (length xs) 16 && eqb (le.read32 xs 0) 0x08074b50)) &&
+    eqb (le.read32 xs at) crc && eqb (le.read32 xs (at + 4)) packed && eqb (le.read32 xs (at + 8)) size
+
+abbrev pub encode : ℕ → ℕ → ℕ → List ℕ
+encode crc packed size = le.put32 0x08074b50 ++ le.put32 crc ++ le.put32 packed ++ le.put32 size

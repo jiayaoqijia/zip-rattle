@@ -1,0 +1,48 @@
+// Copyright 2026 The zip-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// End of a bounded span. All offsets in this ZIP32 profile are below
+/// the all-ones marker, including the end of the archive.
+pub fn advance(start: u64, len: u64, limit: u64) -> Option<u64>
+    ensures exact { result ≡ specs.advance start len limit }
+    ensures bound { (e : _) → result ≡ Some e → (e ≡ start + len) × (e ≤ limit) × (e < 4294967295) }
+{
+    if start >= 4294967295 || len >= 4294967295 { return None; }
+    let end = start + len;
+    if end >= 4294967295 || end > limit { return None; }
+    Some(end)
+}
+
+/// APPNOTE 4.3.16. A candidate is the entire remaining archive suffix,
+/// beginning at the end record. Return count and central directory origin.
+pub fn end(xs: &[u8], at: u64, cap: u16) -> Option<(u16, u32)>
+    ensures exact { result ≡ specs.end xs.now at cap }
+    ensures record { (r : _) → result ≡ Some r → (r.0 ≤ cap) × (r.0 < 65535) × (r.1 + 46 * r.0 ≤ at) × (at + length xs.now < 4294967295) }
+{
+    if xs.len() < 22 { return None; }
+    if zip_le::word(xs, 0)? != 0x06054b50 || zip_le::word(xs, 4)? != 0 { return None; }
+    let n = zip_le::half(xs, 10)?;
+    if n == 65535 || n > cap || zip_le::half(xs, 8)? != n { return None; }
+    let length = zip_le::word(xs, 12)?;
+    let start = zip_le::word(xs, 16)?;
+    if xs.len() != 22 + zip_le::half(xs, 20)? as usize { return None; }
+    if length < n as u32 * 46 || start as u64 + length as u64 != at { return None; }
+    if at + xs.len() as u64 >= 4294967295 { return None; }
+    Some((n, start))
+}
+
+/// Exact payload end and descriptor width. Adjacent record offsets must
+/// close the gap exactly, regardless of directory entry order.
+pub fn between(body: u64, packed: u32, next: u64, descriptor: bool) -> Option<(u64, usize)>
+    ensures exact { result ≡ specs.between body packed next descriptor }
+    ensures extent { (r : _) → result ≡ Some r → (r.0 ≡ body + packed) × (r.0 + r.1 ≡ next) × (r.1 ≤ 16) }
+{
+    let end = advance(body, packed as u64, next)?;
+    let n = next - end;
+    if descriptor {
+        if n != 12 && n != 16 { return None; }
+    } else if n != 0 { return None; }
+    Some((end, n as usize))
+}

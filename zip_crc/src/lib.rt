@@ -1,0 +1,37 @@
+// Copyright 2026 The zip-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// Reflected polynomial for the PKZIP CRC-32 register.
+fn bit(c: u32) -> u32
+    ensures { result ≡ specs.bit c }
+{
+    if c % 2 == 0 { c / 2 } else { (c / 2) ^ 0xedb88320 }
+}
+
+fn nibble(c: u32) -> u32
+    ensures { result ≡ specs.nibble c }
+{ bit(bit(bit(bit(c)))) }
+
+pub fn byte(c: u32, b: u8) -> u32
+    ensures { result ≡ specs.byte c b }
+{ nibble(nibble(c ^ b as u32)) }
+
+/// Uncomplemented value. Use begin only once and finish at member end.
+pub fn update(c: u32, xs: &[u8]) -> u32
+    ensures exact { result ≡ specs.fold c xs.now }
+    ensures chunks { (suffix : List ℕ) → specs.fold result suffix ≡ specs.fold c (xs.now ++ suffix) }
+{
+    let mut acc = c;
+    for &b in xs { acc = byte(acc, b); }
+    acc
+}
+
+pub fn begin() -> u32
+    ensures { result ≡ 4294967295 }
+{ 0xffffffff }
+
+pub fn finish(c: u32) -> u32
+    ensures { result ≡ 4294967295 - c }
+{ !c }

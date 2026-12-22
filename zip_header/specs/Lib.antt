@@ -1,0 +1,35 @@
+-- Copyright 2026 The zip-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌
+
+use Rattle.zip_le.specs as le
+
+abbrev pub fields : List ℕ → Bool → Option (ℕ × ℕ × ℕ × ℕ × ℕ)
+fields h central =
+    let start = cond central 8 6 in
+    let sig = cond central 0x02014b50 0x04034b50 in
+    cond (eqb (length h) (cond central 46 30) && eqb (le.read32 h 0) sig)
+          (Some (le.read16 h start, le.read16 h (start + 2), le.read32 h (start + 8),
+                 le.read32 h (start + 12), le.read32 h (start + 16))) None
+
+abbrev pub central : List ℕ → Option (ℕ × ℕ × ℕ × ℕ)
+central h =
+    let start = le.read32 h 42 in
+    let name = le.read16 h 28 in
+    cond (eqb (length h) 46 && eqb (le.read16 h 34) 0 && ltb start 4294967295 && ltb 0 name)
+         (Some (name, le.read16 h 30, le.read16 h 32, start)) None
+
+abbrev pub local : List ℕ → ℕ → Option ℕ
+local h name =
+    cond (eqb (length h) 30 && ltb 0 name && eqb (le.read16 h 26) name)
+         (Some (le.read16 h 28)) None
+
+abbrev pub extra : List ℕ → Option (ℕ × ℕ)
+extra xs =
+    let tag = le.read16 xs 0 in
+    let end = 4 + le.read16 xs 2 in
+    cond (leb end (length xs) && not (eqb tag 1 || eqb tag 0x7075 || eqb tag 0x9901))
+         (Some (tag, end)) None

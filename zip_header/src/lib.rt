@@ -1,0 +1,55 @@
+// Copyright 2026 The zip-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+use zip_le::{half, word};
+
+/// Fixed portion only. Return flags, method, checksum, encoded size
+/// and decoded size for both kinds of file record.
+pub fn fields(h: &[u8], central: bool) -> Option<(u16, u16, u32, u32, u32)>
+    ensures exact { result ≡ specs.fields h.now central }
+    ensures width { (r : _) → result ≡ Some r → length h.now ≡ cond central 46 30 }
+{
+    let at = if central {
+        if h.len() != 46 || word(h, 0)? != 0x02014b50 { return None; }
+        8usize
+    } else {
+        if h.len() != 30 || word(h, 0)? != 0x04034b50 { return None; }
+        6usize
+    };
+    Some((half(h, at)?, half(h, at + 2)?, word(h, at + 8)?,
+          word(h, at + 12)?, word(h, at + 16)?))
+}
+
+/// Central metadata lengths and offset of the corresponding local header.
+/// Use together with fields(h, true).
+pub fn central(h: &[u8]) -> Option<(u16, u16, u16, u32)>
+    ensures exact { result ≡ specs.central h.now }
+    ensures origin { (r : _) → result ≡ Some r → (0 < r.0) × (r.3 < 4294967295) }
+{
+    if h.len() != 46 || half(h, 34)? != 0 { return None; }
+    let offset = word(h, 42)?;
+    let name = half(h, 28)?;
+    if offset == 0xffffffff || name == 0 { return None; }
+    Some((name, half(h, 30)?, half(h, 32)?, offset))
+}
+
+/// Local lengths. Require the central name length before allocating.
+pub fn local(h: &[u8], name: u16) -> Option<u16>
+    ensures { result ≡ specs.local h.now name }
+{
+    if h.len() != 30 || name == 0 || half(h, 26)? != name { return None; }
+    half(h, 28)
+}
+
+/// One extra field. Return its tag and the exact number of bytes consumed.
+/// This profile excludes ZIP64, Unicode Path and AES fields.
+pub fn extra(xs: &[u8]) -> Option<(u16, usize)>
+    ensures exact { result ≡ specs.extra xs.now }
+    ensures progress { (r : _) → result ≡ Some r → (4 ≤ r.1) × (r.1 ≤ length xs.now) }
+{
+    let tag = half(xs, 0)?;
+    let end = 4 + half(xs, 2)? as usize;
+    if end > xs.len() || tag == 1 || tag == 0x7075 || tag == 0x9901 { return None; }
+    Some((tag, end))
+}

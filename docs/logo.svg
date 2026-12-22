@@ -1,0 +1,7 @@
+<svg width="144" height="144" viewBox="0 0 144 144" fill="none" xmlns="http://www.w3.org/2000/svg" role="img">
+  <title>Two ZIP entries with a seek pointer</title>
+  <rect x="6" y="6" width="132" height="132" rx="28" fill="#102944"/>
+  <path d="M29 35h35v73H29zm51 0h35v73H80z" fill="#58d5bf"/>
+  <path d="M64 42h11v9H64zm5 15h11v9H69zM64 72h11v9H64zm5 15h11v9H69z" fill="#f7fafc"/>
+  <path d="m92 85 32 16-13 4-6 12Z" fill="#ffc565" stroke="#102944" stroke-width="5" stroke-linejoin="round"/>
+</svg>

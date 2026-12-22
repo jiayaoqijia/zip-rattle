@@ -1,0 +1,9 @@
+-- SPDX-License-Identifier: GPL-3.0-only
+from RattleGenerated.Prelude use ThisTarget, ◌≡◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+from Rattle.zip_crc.crate.given use update-given
+from Rattle.zip_crc.specs use fold
+abbrev pub update {𝓁} : update-given {𝓁, _}
+update = record {
+    loop-b = λ now. fold now.acc now.b-iterator ≡ fold now.c now.xs.now;
+}

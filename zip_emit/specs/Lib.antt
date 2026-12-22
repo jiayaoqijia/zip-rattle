@@ -1,0 +1,26 @@
+-- Copyright 2026 The zip-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌
+
+use Rattle.zip_le.specs as le
+
+abbrev pub fields : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → List ℕ
+fields flags method crc packed size name =
+    [ 20, 0 ] ++ le.put16 flags ++ le.put16 method ++ [ 0, 0, 33, 0 ] ++
+    le.put32 crc ++ le.put32 packed ++ le.put32 size ++ le.put16 name ++ [ 0, 0 ]
+
+abbrev pub local : ℕ → ℕ → ℕ → List ℕ
+local flags method name = [ 80, 75, 3, 4 ] ++ fields flags method 0 0 0 name
+
+abbrev pub central : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → ℕ → Bool → ℕ → List ℕ
+central flags method crc packed size name comment dir start =
+    [ 80, 75, 1, 2, 20, 0 ] ++ fields flags method crc packed size name ++
+    le.put16 comment ++ [ 0, 0, 0, 0, cond dir 16 0, 0, 0, 0 ] ++ le.put32 start
+
+abbrev pub end : ℕ → ℕ → ℕ → ℕ → List ℕ
+end count size start comment =
+    [ 80, 75, 5, 6, 0, 0, 0, 0 ] ++ le.put16 count ++ le.put16 count ++
+    le.put32 size ++ le.put32 start ++ le.put16 comment

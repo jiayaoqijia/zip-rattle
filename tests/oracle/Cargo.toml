@@ -1,0 +1,8 @@
+[package]
+name = "zip-check"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+zip = { version = "=9.10.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }

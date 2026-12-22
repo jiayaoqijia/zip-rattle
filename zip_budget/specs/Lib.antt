@@ -1,0 +1,16 @@
+-- Copyright 2026 The zip-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌
+
+abbrev pub grow : ℕ → ℕ → ℕ → Option ℕ
+grow used n cap = cond (ltb (used + n) 4294967295 && leb (used + n) cap) (Some (used + n)) None
+
+abbrev pub State : Type 0
+State = ℕ × ℕ
+
+abbrev pub charge : State → ℕ → ℕ → State × Bool
+charge s bytes headers =
+    cond (leb bytes s.0 && leb headers s.1) ((s.0 - bytes, s.1 - headers), true) (s, false)

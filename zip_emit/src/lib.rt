@@ -1,0 +1,66 @@
+// Copyright 2026 The zip-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+use zip_le::{put16, put32};
+
+/// Shared fixed fields from version-needed through extra-length.
+/// Canonical headers use version 2.0, DOS epoch and no extra fields.
+fn fields(flags: u16, method: u16, crc: u32, packed: u32, size: u32, name: u16) -> Vec<u8>
+    ensures exact { result ≡ specs.fields flags method crc packed size name }
+    ensures width { length result ≡ 26 }
+{
+    let mut h = put16(20).to_vec();
+    h.extend_from_slice(&put16(flags));
+    h.extend_from_slice(&put16(method));
+    h.extend_from_slice(&put16(0));
+    h.extend_from_slice(&put16(33));
+    h.extend_from_slice(&put32(crc));
+    h.extend_from_slice(&put32(packed));
+    h.extend_from_slice(&put32(size));
+    h.extend_from_slice(&put16(name));
+    h.extend_from_slice(&put16(0));
+    h
+}
+
+/// For a streamed file with a descriptor, or an empty directory.
+pub fn local(flags: u16, method: u16, name: u16) -> Vec<u8>
+    ensures exact { result ≡ specs.local flags method name }
+    ensures width { length result ≡ 30 }
+{
+    let mut h = put32(0x04034b50).to_vec();
+    h.extend_from_slice(&fields(flags, method, 0, 0, 0, name));
+    h
+}
+
+/// APPNOTE 4.3.12, without the variable name and comment.
+pub fn central(flags: u16, method: u16, crc: u32, packed: u32, size: u32,
+               name: u16, comment: u16, directory: bool, start: u32) -> Vec<u8>
+    ensures exact { result ≡ specs.central flags method crc packed size name comment directory start }
+    ensures width { length result ≡ 46 }
+{
+    let mut h = put32(0x02014b50).to_vec();
+    h.extend_from_slice(&put16(20));
+    h.extend_from_slice(&fields(flags, method, crc, packed, size, name));
+    h.extend_from_slice(&put16(comment));
+    h.extend_from_slice(&put32(0));
+    h.extend_from_slice(&put32(if directory { 16 } else { 0 }));
+    h.extend_from_slice(&put32(start));
+    h
+}
+
+/// Single-disk end record. Caller validates individual fields and emits
+/// the advertised comment bytes directly after this fixed block.
+pub fn end(count: u16, size: u32, start: u32, comment: u16) -> Vec<u8>
+    ensures exact { result ≡ specs.end count size start comment }
+    ensures width { length result ≡ 22 }
+{
+    let mut h = put32(0x06054b50).to_vec();
+    h.extend_from_slice(&put32(0));
+    h.extend_from_slice(&put16(count));
+    h.extend_from_slice(&put16(count));
+    h.extend_from_slice(&put32(size));
+    h.extend_from_slice(&put32(start));
+    h.extend_from_slice(&put16(comment));
+    h
+}

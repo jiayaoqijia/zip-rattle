@@ -1,0 +1,51 @@
+// Copyright 2026 The zip-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+use std::marker::Model;
+
+/// Reserve the new logical length of a member in the ZIP32 profile.
+pub fn grow(used: u32, n: usize, cap: u64) -> Option<u32>
+    ensures exact { result ≡ specs.grow used n cap }
+    ensures size { (r : _) → result ≡ Some r → (r ≡ used + n) × (r ≤ cap) × (r < 4294967295) }
+{
+    if n >= 4294967295 { return None; }
+    let size = used as u64 + n as u64;
+    if size >= 4294967295 || size > cap { return None; }
+    Some(size as u32)
+}
+
+/// Budgets for all logical bytes and variable-length metadata bytes.
+/// The caller passes each physical field once, including local names.
+#[derive(Drop)]
+pub struct Budget {
+    plain: u64,
+    meta: u64,
+}
+
+impl Model for Budget {
+    ghost Value = { specs.State };
+    ghost Budget = { λ plain meta. (plain, meta) };
+}
+
+impl Budget {
+    pub fn new(plain: u64, meta: u64) -> Self
+        ensures { result ≡ (plain, meta) }
+    { Self { plain, meta } }
+
+    pub fn remaining(&self) -> (u64, u64)
+        ensures { result ≡ self.now }
+    { (self.plain, self.meta) }
+
+    pub fn charge(&mut self, bytes: u64, headers: u64) -> bool
+        ensures exact { (self.new, result) ≡ specs.charge self.old bytes headers }
+        ensures atomic { result ≡ false → self.new ≡ self.old }
+        ensures data { result ≡ true → self.new.0 + bytes ≡ self.old.0 }
+        ensures fields { result ≡ true → self.new.1 + headers ≡ self.old.1 }
+    {
+        if bytes > self.plain || headers > self.meta { return false; }
+        self.plain -= bytes;
+        self.meta -= headers;
+        true
+    }
+}

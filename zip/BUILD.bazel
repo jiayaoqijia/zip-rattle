@@ -1,0 +1,16 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "zip",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//library/std",
+        "//zip_le",
+        "//zip_emit",
+        "//zip_budget",
+        "//zip_crc",
+        "//zip_layout",
+        "//zip_data",
+        "//zip_header",
+    ],
+)

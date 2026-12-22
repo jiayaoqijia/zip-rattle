@@ -1,0 +1,24 @@
+-- Copyright 2026 The zip-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌
+
+abbrev pub read16 : List ℕ → ℕ → ℕ
+read16 xs p = get_or xs p 0 + 256 * get_or xs (p + 1) 0
+
+abbrev pub read32 : List ℕ → ℕ → ℕ
+read32 xs p = read16 xs p + 65536 * read16 xs (p + 2)
+
+abbrev pub half : List ℕ → ℕ → Option ℕ
+half xs p = cond (leb (p + 2) (length xs)) (Some (read16 xs p)) None
+
+abbrev pub word : List ℕ → ℕ → Option ℕ
+word xs p = cond (leb (p + 4) (length xs)) (Some (read32 xs p)) None
+
+abbrev pub put16 : ℕ → List ℕ
+put16 n = [ n % 256, n / 256 ]
+
+abbrev pub put32 : ℕ → List ℕ
+put32 n = [ n % 256, (n / 256) % 256, (n / 65536) % 256, n / 16777216 ]

@@ -1,0 +1,33 @@
+// Copyright 2026 The zip-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+/// APPNOTE 4.4.1.1. Each field is little-endian, with an arbitrary origin.
+pub fn half(xs: &[u8], p: usize) -> Option<u16>
+    ensures exact { result ≡ specs.half xs.now p }
+    ensures fits { (n : _) → result ≡ Some n → (p + 2 ≤ length xs.now) × (n < 65536) }
+{
+    if xs.len() < 2 || p > xs.len() - 2 { return None; }
+    Some(xs[p] as u16 + 256 * xs[p + 1] as u16)
+}
+
+pub fn word(xs: &[u8], p: usize) -> Option<u32>
+    ensures exact { result ≡ specs.word xs.now p }
+    ensures fits { (n : _) → result ≡ Some n → (p + 4 ≤ length xs.now) × (n < 4294967296) }
+{
+    if xs.len() < 4 || p > xs.len() - 4 { return None; }
+    let lo = xs[p] as u32 + 256 * xs[p + 1] as u32;
+    let hi = xs[p + 2] as u32 + 256 * xs[p + 3] as u32;
+    Some(lo + 65536 * hi)
+}
+
+pub fn put16(n: u16) -> [u8; 2]
+    ensures exact { result ≡ specs.put16 n }
+{ [(n % 256) as u8, (n / 256) as u8] }
+
+pub fn put32(n: u32) -> [u8; 4]
+    ensures exact { result ≡ specs.put32 n }
+{
+    [(n % 256) as u8, ((n / 256) % 256) as u8,
+     ((n / 65536) % 256) as u8, (n / 16777216) as u8]
+}

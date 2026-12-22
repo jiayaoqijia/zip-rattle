@@ -1,0 +1,50 @@
+// Copyright 2026 The zip-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+#![targets("x86_64-linux")]
+#![total]
+
+/// Supported ZIP32 forms. The caller selects whether DEFLATE is enabled.
+pub fn allowed(flags: u16, method: u16, packed: u32, size: u32, deflate: bool) -> bool
+    ensures exact { result ≡ specs.allowed flags method packed size deflate }
+    ensures stored { result ≡ true → method ≡ 0 → packed ≡ size }
+{
+    if packed == 0xffffffff || size == 0xffffffff { return false; }
+    if flags >= 4096 || flags % 2048 >= 16 || flags % 2 != 0 { return false; }
+    if method == 0 { return flags % 8 == 0 && packed == size; }
+    method == 8 && deflate
+}
+
+/// When bit 3 is set, this profile requires zeros in the local header.
+/// Without it require exact agreement with the central directory.
+pub fn local(flags: u16, lcrc: u32, lp: u32, ln: u32, crc: u32, p: u32, n: u32) -> bool
+    ensures exact { result ≡ specs.local flags lcrc lp ln crc p n }
+{
+    if flags % 16 >= 8 { lcrc == 0 && lp == 0 && ln == 0 }
+    else { lcrc == crc && lp == p && ln == n }
+}
+
+/// APPNOTE 4.3.9. Supply the complete gap between the payload and the
+/// following record. Length disambiguates a CRC equal to the signature.
+pub fn descriptor(xs: &[u8], crc: u32, packed: u32, size: u32) -> bool
+    ensures exact { result ≡ specs.descriptor xs.now crc packed size }
+    ensures width { result ≡ true → (length xs.now ≡ 12) ⊎ (length xs.now ≡ 16) }
+{
+    let p = if xs.len() == 16 {
+        if zip_le::word(xs, 0) != Some(0x08074b50) { return false; }
+        4
+    } else if xs.len() == 12 { 0 } else { return false; };
+    zip_le::word(xs, p) == Some(crc)
+        && zip_le::word(xs, p + 4) == Some(packed)
+        && zip_le::word(xs, p + 8) == Some(size)
+}
+
+pub fn encode(crc: u32, packed: u32, size: u32) -> Vec<u8>
+    ensures exact { result ≡ specs.encode crc packed size }
+    ensures width { length result ≡ 16 }
+{
+    let mut out = zip_le::put32(0x08074b50).to_vec();
+    out.extend_from_slice(&zip_le::put32(crc));
+    out.extend_from_slice(&zip_le::put32(packed));
+    out.extend_from_slice(&zip_le::put32(size));
+    out
+}

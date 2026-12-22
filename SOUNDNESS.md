@@ -1,0 +1,23 @@
+# Verification boundary
+
+The seven Rattle libraries use `#![total]` for x86-64 Linux. Each library contains its own source, AnTT model and proof target. The model uses natural numbers and lists, including for the bits of the reflected CRC polynomial. A successful `bazel build //...` checks the contracts and builds the Rust adapter and linked executables. Executing the tests is separate.
+
+| Target | Contract scope |
+|---|---|
+| [zip_le](zip_le/specs/Lib.antt) | Exact little-endian 16- and 32-bit emitters and optional reads at arbitrary offsets. Successful reads have enough bytes and fit their integer type. |
+| [zip_header](zip_header/specs/Lib.antt) | Fixed signatures and offsets for the two header types, lengths, local origin, single-disk guard and one bounded extra field. Successful extra reads advance by at least four bytes. Use the length projections with the signature check. |
+| [zip_emit](zip_emit/specs/Lib.antt) | Exact bytes and widths for 30-byte local, 46-byte central and 22-byte end records before variable fields. Callers supply valid field values. |
+| [zip_layout](zip_layout/specs/Lib.antt) | Bounded addition, single-disk end candidate predicate, count and extent checks and exact gap width to a supplied neighbor. |
+| [zip_data](zip_data/specs/Lib.antt) | Flag and method predicate, agreement with local fields, 12- and 16-byte descriptor validation and exact signed encoding. The optional DEFLATE predicate is disabled in the archive adapter. |
+| [zip_crc](zip_crc/specs/Lib.antt) | Register starts at all ones, advances by eight reflected bit steps per byte and ends with a complement. The result of updating an arbitrary chunk can be resumed on any suffix, yielding the same register as folding over the concatenation. |
+| [zip_budget](zip_budget/specs/Lib.antt) | Checked member growth and a two-counter state machine. A rejected charge changes neither counter. A successful charge conserves the two original amounts as remaining plus spent. |
+
+## Trusted and tested components
+
+The [reader](zip/src/reader.rs) and [writer](zip/src/writer.rs) use these contracts through ordinary Rust calls. Tests cover their parser loops, sorted extent traversal, budget placement, buffers, labels, I/O, error propagation and support for the upstream subset. There is no formal proof that the Rust code chooses the right offsets, passes the right model arguments or calls the checksum and budget functions at the right times. There is no formal theorem relating the AnTT model to PKWARE APPNOTE or Rust zip.
+
+Trust includes the hand-written specifications, Rattle and AnTT toolchain, standard library contracts, generated code, Rust and the operating environment. Allocation, exhaustion and arbitrary I/O failures lie outside the totality claims. A `.dev` target or interrupted build gives no proof verdict.
+
+## Value controls
+
+[The 12 checked substitutions](evidence/controls.tsv) each left at least one open return goal under the original contract. Eight originated in independent review. Apply one row at a time to a disposable checkout, replace the unique old fragment with the new one and run `bazel build //TARGET` where TARGET is the first directory in the file column. Require a failed value obligation, restore the source and recheck. An additional interrupted build was excluded. The current controls cover six targets. Fixed header emission awaits its own control.

@@ -1,0 +1,31 @@
+-- Copyright 2026 The zip-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+from native.List use get_or
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ℕ,
+    ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌||◌
+
+use Rattle.zip_le.specs as le
+
+abbrev pub advance : ℕ → ℕ → ℕ → Option ℕ
+advance start len limit =
+    cond (leb (start + len) limit && ltb (start + len) 4294967295) (Some (start + len)) None
+
+abbrev pub end : List ℕ → ℕ → ℕ → Option (ℕ × ℕ)
+end xs at cap =
+    let count = le.read16 xs 10 in
+    let span = le.read32 xs 12 in
+    let start = le.read32 xs 16 in
+    cond (leb 22 (length xs) && eqb (le.read32 xs 0) 0x06054b50 &&
+          eqb (le.read32 xs 4) 0 && eqb (le.read16 xs 8) count &&
+          ltb count 65535 && leb count cap && leb (46 * count) span &&
+          eqb (start + span) at && eqb (length xs) (22 + le.read16 xs 20) &&
+          ltb (at + length xs) 4294967295)
+         (Some (count, start)) None
+
+abbrev pub between : ℕ → ℕ → ℕ → Bool → Option (ℕ × ℕ)
+between body packed next descriptor =
+    let end = body + packed in
+    let n = next - end in
+    cond (leb end next && ltb end 4294967295 &&
+          cond descriptor (eqb n 12 || eqb n 16) (eqb n 0)) (Some (end, n)) None

@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "replay",
+    deps = [
+        "@rattle//library/std",
+        "//zip",
+        "//zip_le",
+        "//zip_emit",
+        "//zip_budget",
+        "//zip_crc",
+        "//zip_layout",
+        "//zip_data",
+        "//zip_header",
+    ],
+    o3 = True,
+)

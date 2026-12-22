@@ -1,0 +1,13 @@
+group	label	file	old	new	first_open_goal
+independent	Discard central directory offset high bits	zip_le/src/lib.rt	Some(lo + 65536 * hi)	Some(lo)	goal returns-clause-exact, line 21 : ⟦result ≡ specs.word xs.now p⟧
+independent	Reject exactly exhausted extent	zip_layout/src/lib.rt	end > limit	end >= limit	goal returns-then-end-limit-clause-exact, line 14 : ⟦result ≡ specs.advance start len limit⟧
+independent	Drop compressed size in descriptor	zip_data/src/lib.rt	out.extend_from_slice(&zip_le::put32(packed));	out.extend_from_slice(&zip_le::put32(size));	goal returns-clause-exact, line 49 : ⟦result ≡ specs.encode crc packed size⟧
+independent	Read central extra length as comment length	zip_header/src/lib.rt	half(h, 30)?, half(h, 32)?	half(h, 32)?, half(h, 32)?	goal returns-clause-exact, line 34 : ⟦result ≡ specs.central h.now⟧
+independent	Replace reflected CRC polynomial	zip_crc/src/lib.rt	(c / 2) ^ 0xedb88320	(c / 2) ^ 0xedb88321	goal returns, line 10 : ⟦result ≡ specs.bit c⟧
+independent	Leave metadata budget unchanged	zip_budget/src/lib.rt	self.meta -= headers;	self.meta -= 0;	goal returns-clause-exact, line 49 : ⟦(self.new, result) ≡ specs.charge self.old bytes headers⟧
+independent	Admit stored contents of a different length	zip_data/src/lib.rt	flags % 8 == 0 && packed == size	flags % 8 == 0	goal returns-then-method-eq0-clause-exact, line 13 : ⟦result ≡ specs.allowed flags method packed size deflate⟧
+independent	Allow two EOCD entries counts to disagree	zip_layout/src/lib.rt	zip_le::half(xs, 8)? != n	zip_le::half(xs, 10)? != n	goal returns-clause-exact, line 33 : ⟦result ≡ specs.end xs.now at cap⟧
+author	Reject the last half-word	zip_le/src/lib.rt	p > xs.len() - 2	p >= xs.len() - 2	goal returns-then-p-len-clause-exact, line 10 : ⟦result ≡ specs.half xs.now p⟧
+author	Accept a one-byte gap	zip_layout/src/lib.rt	n != 12 && n != 16	n != 1 && n != 16	goal returns-then-n-ne16-clause-exact, line 45 : ⟦result ≡ specs.between body packed next descriptor⟧
+author	Use wrong descriptor signature	zip_data/src/lib.rt	0x08074b50) { return false;	0x08074b51) { return false;	goal returns-then-not-eq-clause-exact, line 33 : ⟦result ≡ specs.descriptor xs.now crc packed size⟧
+author	Allow a zero-length name	zip_header/src/lib.rt	name == 0 || half(h, 26)?	name == 1 || half(h, 26)?	goal returns-then-half-name, line 41 : ⟦result ≡ specs.local h.now name⟧
