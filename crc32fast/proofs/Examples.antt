@@ -1,0 +1,28 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Known checksums, to check the spec itself. The proof checker computes them.
+
+from Rattle.crc32fast.specs use combined, crc32, register, shifted, after
+from native.Bits use test_bit
+from std.List use [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- "123456789", the check value of the CRC-32 in the catalogue of CRC algorithms
+pub digits : crc32 [ 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39 ] ≡ 0xcbf43926
+unfolding after register shifted test_bit
+digits = refl
+
+pub nothing : crc32 [] ≡ 0
+unfolding register
+nothing = refl
+
+-- "1234", then "56789"
+pub in_parts : combined 0x9be3e0a3 0x131da070 5 ≡ 0xcbf43926
+unfolding after shifted test_bit
+in_parts = refl
+
+-- The end of every PNG file: the chunk type "IEND" without data
+pub png_end : crc32 [ 0x49, 0x45, 0x4e, 0x44 ] ≡ 0xae426082
+unfolding after register shifted test_bit
+png_end = refl

@@ -1,0 +1,80 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Many bits of 0 at once, by squaring.
+from RattleGenerated.Prelude use ThisTarget
+mod Powers {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌<◌, ◌^◌
+from Rattle.crc32fast.crate.contracts {𝓁} use table-POWERS-value
+from Rattle.crc32fast.specs use after, product, shifted
+from Rattle.crc32fast.specs.Lemmas use after-add, after-small, product-power
+from native.Bits use test_bit
+from native.Bool use eqb
+from native.List use elements, get_elem?, get_or
+from native.Nat use pow-suc
+from std.Bool use Bool, true, ◌&&◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- The table: each entry is the square of the one before, and the first that of the last
+
+power : ℕ → ℕ
+power i = get_or table-POWERS-value.now (i % 32) 0
+
+squares : ℕ → Bool
+squares zero = true
+squares (suc i) = eqb (power (suc i)) (product 32 (power i) (power i)) && squares i
+
+all_squares : squares 32 ≡ true
+unfolding power product shifted squares test_bit
+all_squares = refl
+
+first_power : power 0 ≡ after 8 0x80000000
+unfolding after power shifted test_bit
+first_power = refl
+
+one_square : (n i : ℕ) → i < n → squares n ≡ true → power (suc i) ≡ product 32 (power i) (power i)
+unfolding squares
+one_square zero i less all = absurd omega
+one_square (suc n) i less all =
+    let cases : (i ≡ n) ⊎ (i < n) = omega in
+    elim cases [
+      inl same ↦ rw same (grind_qf only all)
+    | inr before ↦ one_square n i before (grind_qf only all)
+    ]
+
+around : (i : ℕ) → power (i % 32) ≡ power i
+unfolding power
+around i = let same : i % 32 % 32 ≡ i % 32 = omega in ap (λ k. get_or table-POWERS-value.now k 0) same
+
+next_around : (i : ℕ) → power (suc (i % 32)) ≡ power (suc i)
+unfolding power
+next_around i =
+    let same : suc (i % 32) % 32 ≡ suc i % 32 = omega in ap (λ k. get_or table-POWERS-value.now k 0) same
+
+power_is : (i : ℕ) → power i ≡ after (8 * 2 ^ i) 0x80000000
+power_is zero = first_power
+power_is (suc i) =
+    sym (next_around i)
+    ∙ one_square 32 (i % 32) omega all_squares
+    ∙ rw (around i, power_is i)
+        (product-power (8 * 2 ^ i) (after (8 * 2 ^ i) 0x80000000)
+          (after-small (8 * 2 ^ i) 0x80000000 omega))
+    ∙ sym (after-add (8 * 2 ^ i) (8 * 2 ^ i) 0x80000000)
+    ∙ ap (λ k. after k 0x80000000) (omega (pow-suc 2 i))
+
+entry_is : (i x : ℕ) → get_elem? table-POWERS-value.now (i % 32) ≡ some x → x ≡ after (8 * 2 ^ i) 0x80000000
+unfolding power
+entry_is i x e =
+    let same : x ≡ power i = grind (elements, e) in same ∙ power_is i
+
+-- ---- One multiplication for many bits of 0
+
+pub with_power : (i x crc : ℕ)
+    → crc < 2 ^ 32
+    → get_elem? table-POWERS-value.now (i % 32) ≡ some x
+    → product 32 crc x ≡ after (8 * 2 ^ i) crc
+with_power i x crc small e = ap (product 32 crc) (entry_is i x e) ∙ product-power (8 * 2 ^ i) crc small
+

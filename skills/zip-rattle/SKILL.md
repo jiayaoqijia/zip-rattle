@@ -3,7 +3,7 @@ name: zip-rattle
 description: Use the zip-rattle Stored and DEFLATE ZIP32 reader, writer and Rattle record proofs. Apply when editing this port, verifying a member, or adapting its seekable archive API.
 ---
 
-Read README.md, SOUNDNESS.md and SECURITY.md. The archive API in zip/src is Rust. The seven zip_* targets provide total Rattle functions. Keep the formal claims local to their contracts.
+Read README.md, SOUNDNESS.md and SECURITY.md. The archive API in zip/src is Rust. The seven zip_* targets, and crc32fast copied from crc32fast-rattle, provide total Rattle functions. zip_crc::update runs crc32fast's table code under zip_crc's own contract. Keep the formal claims local to their contracts.
 
 * Set all four Limits before opening or writing. Treat names as labels and never extract paths.
 * Prefer by_index for directory order. by_name compares exact strings. Keep reads provisional until a nonempty-buffer EOF or finish succeeds. Skipping an entry leaves it unchecked.

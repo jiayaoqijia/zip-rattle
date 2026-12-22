@@ -1,0 +1,148 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The answers to the goals that the default tactic leaves.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Blocks
+pub mod Examples
+pub mod Powers
+pub mod Steps
+pub mod Tables
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌/◌, ◌≤◌, ◌^◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.crc32fast.crate.needs use
+    bytes-entry-returns-goal, bytes-register-loop-byte-preserved-goal, bytes-register-loop-rest-preserved-goal,
+    combine-append_zeros-loop-left-preserved-goal, combine-append_zeros-overflow_add-i-goal,
+    combine-append_zeros-returns-goal, combine-product-loop-left-init-goal,
+    combine-product-loop-left-preserved-goal, combine-product-returns-goal, combine-shifted-returns-goal
+from Rattle.crc32fast.crate.proofs.Blocks use no_more, one_more, sixteen
+use Rattle.crc32fast.crate.proofs.Powers as powers
+from Rattle.crc32fast.crate.proofs.Steps use
+    even, few, less, odd, product-done, product-step, skipped, taken, zeros-done
+use Rattle.crc32fast.crate.proofs.Tables as tables
+from Rattle.crc32fast.specs use after, product, register, shifted
+from native.Bits use bit_and-one, bit_xor-zero, zero-bit_xor
+from std.List use ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, no_more)
+
+-- ---- Bytes
+
+pub bytes-entry-returns {𝓁} : bytes-entry-returns-goal {𝓁}
+bytes-entry-returns known =
+    tables.entry_is {𝓁} known.args.row known.args.byte known.element-value.value known.ranges.byte known.element-value.is
+
+pub bytes-register-loop-rest-preserved {𝓁} : bytes-register-loop-rest-preserved-goal {𝓁}
+bytes-register-loop-rest-preserved known =
+    rw (known.crc.is, known.entry.ensures.value, known.entry-then-len-ge16.ensures.value,
+        known.entry-then-len-ge16-2.ensures.value, known.entry-then-len-ge16-3.ensures.value,
+        known.entry-then-len-ge16-4.ensures.value, known.entry-then-len-ge16-5.ensures.value,
+        known.entry-then-len-ge16-6.ensures.value, known.entry-then-len-ge16-7.ensures.value,
+        known.entry-then-len-ge16-8.ensures.value, known.entry-then-len-ge16-9.ensures.value,
+        known.entry-then-len-ge16-10.ensures.value, known.entry-then-len-ge16-11.ensures.value,
+        known.entry-then-len-ge16-12.ensures.value, known.entry-then-len-ge16-13.ensures.value,
+        known.entry-then-len-ge16-14.ensures.value, known.entry-then-len-ge16-15.ensures.value)
+      (sym (sixteen known.loop-rest.crc
+            known.element-rest.value known.element-rest-2.value known.element-rest-3.value
+            known.element-rest-4.value known.element-rest-5.value known.element-rest-6.value
+            known.element-rest-7.value known.element-rest-8.value known.element-rest-9.value
+            known.element-rest-10.value known.element-rest-11.value known.element-rest-12.value
+            known.element-rest-13.value known.element-rest-14.value known.element-rest-15.value
+            known.element-rest-16.value
+            known.middle-others.result.now known.ranges-loop-rest.crc)
+        ∙ ap (register known.loop-rest.crc) (sym
+            (known.element-rest.starts ∙ ap (λ it. known.element-rest.value ∷ it)
+            (known.element-rest-2.starts ∙ ap (λ it. known.element-rest-2.value ∷ it)
+            (known.element-rest-3.starts ∙ ap (λ it. known.element-rest-3.value ∷ it)
+            (known.element-rest-4.starts ∙ ap (λ it. known.element-rest-4.value ∷ it)
+            (known.element-rest-5.starts ∙ ap (λ it. known.element-rest-5.value ∷ it)
+            (known.element-rest-6.starts ∙ ap (λ it. known.element-rest-6.value ∷ it)
+            (known.element-rest-7.starts ∙ ap (λ it. known.element-rest-7.value ∷ it)
+            (known.element-rest-8.starts ∙ ap (λ it. known.element-rest-8.value ∷ it)
+            (known.element-rest-9.starts ∙ ap (λ it. known.element-rest-9.value ∷ it)
+            (known.element-rest-10.starts ∙ ap (λ it. known.element-rest-10.value ∷ it)
+            (known.element-rest-11.starts ∙ ap (λ it. known.element-rest-11.value ∷ it)
+            (known.element-rest-12.starts ∙ ap (λ it. known.element-rest-12.value ∷ it)
+            (known.element-rest-13.starts ∙ ap (λ it. known.element-rest-13.value ∷ it)
+            (known.element-rest-14.starts ∙ ap (λ it. known.element-rest-14.value ∷ it)
+            (known.element-rest-15.starts ∙ ap (λ it. known.element-rest-15.value ∷ it)
+            (known.element-rest-16.starts ∙ ap (λ it. known.element-rest-16.value ∷ it) known.middle-others.ensures.rest)))))))))))))))))
+        ∙ known.loop-rest.invariant)
+
+pub bytes-register-loop-byte-preserved {𝓁} : bytes-register-loop-byte-preserved-goal {𝓁}
+bytes-register-loop-byte-preserved known =
+    grind (one_more known.loop-byte.crc known.in-Some.field-0.now known.borrow-next.new)
+
+-- ---- Many bits of 0
+
+pub combine-shifted-returns {𝓁} : combine-shifted-returns-goal {𝓁}
+unfolding shifted
+combine-shifted-returns known =
+    elim known.if-crc-eq1.branch [
+      inl way ↦ grind_qf (way.if-crc-eq1.is, way.value-is, bit_and-one known.args.crc)
+    | inr way ↦
+        grind_qf (way.if-crc-eq1.is, way.value-is, bit_and-one known.args.crc, bit_xor-zero (known.args.crc / 2))
+    ]
+
+pub combine-product-loop-left-init {𝓁} : combine-product-loop-left-init-goal {𝓁}
+combine-product-loop-left-init known = (omega, zero-bit_xor (product 32 known.args.a known.args.b))
+
+pub combine-product-loop-left-preserved {𝓁} : combine-product-loop-left-preserved-goal {𝓁}
+combine-product-loop-left-preserved known =
+    let left = known.loop-left.left in
+    let one_less : known.loop-left.left ≡ suc known.left.result = omega (known.left.is, known.loop-left-test.is) in
+    (omega (known.left.is, known.loop-left.invariant.0),
+      rw known.shifted-power.ensures.value
+        (product-step known.args.a known.loop-left.left known.left.result known.loop-left.sum known.loop-left.power
+            known.if-a-eq1.sum one_less
+            (elim known.if-a-eq1.branch [
+              inl way ↦
+                taken known.args.a known.left.result known.loop-left.sum known.loop-left.power known.if-a-eq1.sum
+                  way.if-a-eq1.is (way.sum-is ∙ way.sum.is)
+            | inr way ↦
+                skipped known.args.a known.left.result known.loop-left.sum known.loop-left.power known.if-a-eq1.sum
+                  way.if-a-eq1.is way.sum-is
+            ])
+          ∙ known.loop-left.invariant.1))
+
+pub combine-product-returns {𝓁} : combine-product-returns-goal {𝓁}
+combine-product-returns known =
+    product-done known.args.a known.loop-left.left known.loop-left.sum known.loop-left.power known.loop-left-test.is
+    ∙ known.loop-left.invariant.1
+
+pub combine-append_zeros-overflow_add-i {𝓁} : combine-append_zeros-overflow_add-i-goal {𝓁}
+combine-append_zeros-overflow_add-i known =
+    rw known.wide_words.address_space
+      (few known.loop-left.left known.loop-left.i known.args.len known.loop-left-test.is known.loop-left.invariant.1
+        known.ranges.len)
+
+pub combine-append_zeros-loop-left-preserved {𝓁} : combine-append_zeros-loop-left-preserved-goal {𝓁}
+combine-append_zeros-loop-left-preserved known =
+    let next : known.i.result ≡ suc known.loop-left.i = known.i.is ∙ omega in
+    rw (known.left.is, next)
+      (known.ranges-if-left-eq1.crc,
+        less known.loop-left.left known.loop-left.i known.args.len known.loop-left.invariant.1,
+        elim known.if-left-eq1.branch [
+          inl way ↦
+            ap (after (8 * (known.loop-left.left / 2 * 2 ^ suc known.loop-left.i)))
+              (way.crc-is
+                ∙ way.product-crc.ensures.value
+                ∙ powers.with_power {𝓁} known.loop-left.i way.element-value.value known.loop-left.crc
+                    known.loop-left.invariant.0 way.element-value.is)
+            ∙ odd known.loop-left.left known.loop-left.i known.loop-left.crc way.if-left-eq1.is
+            ∙ known.loop-left.invariant.2
+        | inr way ↦
+            ap (after (8 * (known.loop-left.left / 2 * 2 ^ suc known.loop-left.i))) way.crc-is
+            ∙ ap (λ n. after (8 * n) known.loop-left.crc) (even known.loop-left.left known.loop-left.i way.if-left-eq1.is)
+            ∙ known.loop-left.invariant.2
+        ])
+
+pub combine-append_zeros-returns {𝓁} : combine-append_zeros-returns-goal {𝓁}
+combine-append_zeros-returns known =
+    zeros-done known.loop-left.left known.loop-left.i known.loop-left.crc known.loop-left-test.is
+    ∙ known.loop-left.invariant.2

@@ -2,7 +2,39 @@
 -- SPDX-License-Identifier: GPL-3.0-only
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use List, [], cond, eqb, refl, ℕ, ◌%◌, ◌/◌, ◌∷◌, ◌≡◌, ◌⊎◌, inl, inr, bit_xor
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements
 from native.List use get_elem?-eq-get_or
-from Rattle.zip_crc.specs use chunks
-pub ruleset default_tactic = (auto, with_elements, get_elem?-eq-get_or, chunks)
+from native.Bits use test_bit-zero, bit_xor-zero, bit_xor_cancel_right
+from std.Path use ap, sym, ◌∙◌
+from Rattle.zip_crc.specs use bit, byte, fold, chunks
+from Rattle.crc32fast.specs use shifted, after, register
+
+-- One step of zip_crc's register is one step of crc32fast's.
+pub bit-shifted : (c : ℕ) → bit c ≡ shifted c
+unfolding shifted native.Bits.test_bit
+bit-shifted c =
+  let cases : (c % 2 ≡ 0) ⊎ (c % 2 ≡ 1) = omega in
+  elim cases [
+    inl even ↦ grind (test_bit-zero c, bit_xor-zero (c / 2), even)
+  | inr odd ↦ grind (test_bit-zero c, odd)
+  ]
+
+pub byte-after : (c b : ℕ) → byte c b ≡ after 8 (bit_xor c b)
+unfolding after
+byte-after c b =
+  let x = bit_xor c b in
+  grind (bit-shifted x, bit-shifted (shifted x), bit-shifted (shifted (shifted x)),
+    bit-shifted (shifted (shifted (shifted x))), bit-shifted (shifted (shifted (shifted (shifted x)))),
+    bit-shifted (shifted (shifted (shifted (shifted (shifted x))))),
+    bit-shifted (shifted (shifted (shifted (shifted (shifted (shifted x)))))),
+    bit-shifted (shifted (shifted (shifted (shifted (shifted (shifted (shifted x))))))))
+
+-- crc32fast's register over a list is zip_crc's fold.
+pub register-fold : (c : ℕ) (xs : List ℕ) → register c xs ≡ fold c xs
+unfolding register
+register-fold c [] = refl
+register-fold c (x ∷ xs) = ap (λ k. register k xs) (sym (byte-after c x)) ∙ register-fold (byte c x) xs
+
+pub ruleset default_tactic = (auto, with_elements, get_elem?-eq-get_or, chunks, register-fold, bit_xor_cancel_right)

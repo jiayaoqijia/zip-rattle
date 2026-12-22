@@ -23,9 +23,10 @@ pub fn update(c: u32, xs: &[u8]) -> u32
     ensures exact { result ≡ specs.fold c xs.now }
     ensures chunks { (suffix : List ℕ) → specs.fold result suffix ≡ specs.fold c (xs.now ++ suffix) }
 {
-    let mut acc = c;
-    for &b in xs { acc = byte(acc, b); }
-    acc
+    // crc32fast keeps the complemented register: flip on the way in and on the way out.
+    let mut h = crc32fast::Hasher::new_with_initial(c ^ 0xffff_ffff);
+    h.update(xs);
+    h.finalize() ^ 0xffff_ffff
 }
 
 pub fn begin() -> u32

@@ -1,0 +1,167 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Laws of the checksum, for proofs about programs that use it.
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.crc32fast.specs use after, combined, crc32, product, register, shifted, update
+from native.Bits use
+    bit_xor-lt-two-pow, bit_xor-zero, bit_xor_assoc, bit_xor_cancel_right,
+    digit_laws, eq_of_test_bit-eq, test_bit
+from native.Bool use eqb
+from native.List use length
+from native.Nat use mod-eq_of_lt, one-mul
+from std.Bool use cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- The register is linear: what it does to a sum, it does to both parts
+
+pub shifted-xor : (a b : ℕ) → shifted (bit_xor a b) ≡ bit_xor (shifted a) (shifted b)
+unfolding shifted
+shifted-xor a b = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+pub after-xor : (n a b : ℕ) → after n (bit_xor a b) ≡ bit_xor (after n a) (after n b)
+unfolding after
+after-xor zero a b = refl
+after-xor (suc n) a b = rw (shifted-xor a b) (after-xor n (shifted a) (shifted b))
+
+pub after-add : (m n crc : ℕ) → after (m + n) crc ≡ after n (after m crc)
+unfolding after
+after-add zero n crc = let same : zero + n ≡ n = omega in ap (λ k. after k crc) same
+after-add (suc m) n crc =
+    let same : suc m + n ≡ suc (m + n) = omega in
+    ap (λ k. after k crc) same ∙ after-add m n (shifted crc)
+
+pub after-comm : (m n crc : ℕ) → after m (after n crc) ≡ after n (after m crc)
+after-comm m n crc =
+    let same : n + m ≡ m + n = omega in
+    sym (after-add n m crc) ∙ ap (λ k. after k crc) same ∙ after-add m n crc
+
+pub shifted-double : (k x : ℕ) → shifted (x * 2 ^ suc k) ≡ x * 2 ^ k
+unfolding shifted
+shifted-double k x = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+-- Bits that are 0 fall out, and nothing else happens.
+pub after-high : (n x : ℕ) → after n (x * 2 ^ n) ≡ x
+unfolding after
+after-high zero x = omega
+after-high (suc n) x = rw (shifted-double n x) (after-high n x)
+
+pub shifted-small : (crc : ℕ) → crc < 2 ^ 32 → shifted crc < 2 ^ 32
+unfolding shifted
+shifted-small crc small =
+    bit_xor-lt-two-pow 32 _ _ omega (bounded (test_bit crc 0))
+  where
+    bounded : (b : _) → cond b 0xedb88320 0 < 2 ^ 32
+    bounded true = omega
+    bounded false = omega
+
+pub after-small : (n crc : ℕ) → crc < 2 ^ 32 → after n crc < 2 ^ 32
+unfolding after
+after-small zero crc small = small
+after-small (suc n) crc small = after-small n (shifted crc) (shifted-small crc small)
+
+-- ---- Bytes
+
+-- A byte only meets the low bits. The others move down.
+pub one_byte : (crc byte : ℕ)
+    → after 8 (bit_xor crc byte) ≡ bit_xor (after 8 (bit_xor byte (crc % 2 ^ 8))) (crc / 2 ^ 8)
+one_byte crc byte =
+    ap (after 8) parts
+    ∙ after-xor 8 (bit_xor byte (crc % 2 ^ 8)) (crc / 2 ^ 8 * 2 ^ 8)
+    ∙ ap (bit_xor (after 8 (bit_xor byte (crc % 2 ^ 8)))) (after-high 8 (crc / 2 ^ 8))
+  where
+    parts : bit_xor crc byte ≡ bit_xor (bit_xor byte (crc % 2 ^ 8)) (crc / 2 ^ 8 * 2 ^ 8)
+    parts = eq_of_test_bit-eq _ _ λ i. simp digit_laws (grind digit_laws)
+
+-- What the bytes add to the register, each from its own place
+unfoldable pub folded : List ℕ → ℕ
+folded [] = 0
+folded (x ∷ xs) = bit_xor (after (8 * suc (length xs)) x) (folded xs)
+
+pub register-split : (crc : ℕ) (xs : List ℕ) → register crc xs ≡ bit_xor (after (8 * length xs) crc) (folded xs)
+unfolding after folded register
+register-split crc [] = sym (bit_xor-zero crc)
+register-split crc (x ∷ xs) =
+    let more : 8 * suc (length xs) ≡ 8 + 8 * length xs = omega in
+    register-split (after 8 (bit_xor crc x)) xs
+    ∙ ap (λ it. bit_xor it (folded xs))
+        (sym (after-add 8 (8 * length xs) (bit_xor crc x))
+          ∙ ap (λ k. after k (bit_xor crc x)) (sym more)
+          ∙ after-xor (8 * suc (length xs)) crc x)
+    ∙ bit_xor_assoc (after (8 * suc (length xs)) crc) (after (8 * suc (length xs)) x) (folded xs)
+
+pub register-append : (crc : ℕ) (xs ys : List ℕ) → register crc (xs ++ ys) ≡ register (register crc xs) ys
+unfolding register
+register-append crc [] ys = refl
+register-append crc (x ∷ xs) ys = register-append (after 8 (bit_xor crc x)) xs ys
+
+-- A checksum may be computed in pieces.
+pub update-append : (crc : ℕ) (xs ys : List ℕ) → update (update crc xs) ys ≡ update crc (xs ++ ys)
+update-append crc xs ys =
+    ap (λ it. bit_xor (register it ys) 0xffffffff)
+      (bit_xor_cancel_right (register (bit_xor crc 0xffffffff) xs) 0xffffffff)
+    ∙ ap (λ it. bit_xor it 0xffffffff) (sym (register-append (bit_xor crc 0xffffffff) xs ys))
+
+-- And of two pieces that don't know of each other.
+pub joined : (xs ys : List ℕ)
+    → bit_xor (after (8 * length ys) (crc32 xs)) (crc32 ys) ≡ crc32 (xs ++ ys)
+joined xs ys =
+    ap₂ bit_xor
+      (after-xor (8 * length ys) (register 0xffffffff xs) 0xffffffff)
+      (ap (λ it. bit_xor it 0xffffffff) (register-split 0xffffffff ys))
+    ∙ cancel (after (8 * length ys) (register 0xffffffff xs)) (after (8 * length ys) 0xffffffff) (folded ys)
+        0xffffffff
+    ∙ ap (λ it. bit_xor it 0xffffffff)
+        (sym (register-split (register 0xffffffff xs) ys) ∙ sym (register-append 0xffffffff xs ys))
+  where
+    cancel : (a b c d : ℕ) → bit_xor (bit_xor a b) (bit_xor (bit_xor b c) d) ≡ bit_xor (bit_xor a c) d
+    cancel a b c d = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+pub combined-append : (xs ys : List ℕ) → combined (crc32 xs) (crc32 ys) (length ys) ≡ crc32 (xs ++ ys)
+combined-append xs [] = ap crc32 (sym (append-nil xs))
+combined-append xs (y ∷ ys) =
+    let some_bytes : eqb (suc (length ys)) 0 ≡ false = grind in
+    rw some_bytes (joined xs (y ∷ ys))
+
+-- ---- The product of two polynomials
+
+-- The second factor may take its bits of 0 before the product or after it.
+pub shifted-zero : shifted 0 ≡ 0
+unfolding shifted test_bit
+shifted-zero = refl
+
+pub product-shifted : (n a b : ℕ) → product n a (shifted b) ≡ shifted (product n a b)
+unfolding product
+product-shifted zero a b = sym shifted-zero
+product-shifted (suc n) a b =
+    ap (bit_xor (cond (test_bit a n) (shifted b) 0)) (product-shifted n a (shifted b))
+    ∙ ap (λ it. bit_xor it (shifted (product n a (shifted b)))) (chosen (test_bit a n))
+    ∙ sym (shifted-xor (cond (test_bit a n) b 0) (product n a (shifted b)))
+  where
+    chosen : (c : _) → cond c (shifted b) 0 ≡ shifted (cond c b 0)
+    chosen true = refl
+    chosen false = sym shifted-zero
+
+pub product-after : (k n a b : ℕ) → product n a (after k b) ≡ after k (product n a b)
+unfolding after
+product-after zero n a b = refl
+product-after (suc k) n a b = product-after k n a (shifted b) ∙ ap (after k) (product-shifted n a b)
+
+-- The highest bit stands for 1.
+pub product-one : (n a : ℕ) → product (suc n) a (2 ^ n) ≡ a % 2 ^ suc n
+unfolding product
+product-one zero a = eq_of_test_bit-eq _ _ λ i. simp digit_laws (grind digit_laws)
+product-one (suc n) a =
+    let half : shifted (2 ^ suc n) ≡ 2 ^ n =
+      ap shifted (sym (one-mul (2 ^ suc n))) ∙ shifted-double n 1 ∙ one-mul (2 ^ n) in
+    ap (λ it. bit_xor (cond (test_bit a (suc n)) (2 ^ suc n) 0) (product (suc n) a it)) half
+    ∙ ap (bit_xor (cond (test_bit a (suc n)) (2 ^ suc n) 0)) (product-one n a)
+    ∙ eq_of_test_bit-eq _ _ λ i. simp digit_laws (grind digit_laws)
+
+-- So to shift in many bits, multiply by what they make of 1.
+pub product-power : (k crc : ℕ) → crc < 2 ^ 32 → product 32 crc (after k 0x80000000) ≡ after k crc
+product-power k crc small =
+    product-after k 32 crc 0x80000000
+    ∙ ap (after k) (product-one 31 crc ∙ mod-eq_of_lt small)

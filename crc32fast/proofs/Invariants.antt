@@ -1,0 +1,36 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What each loop keeps, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌*◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+use Rattle.crc32fast.crate.given {𝓁} as asked_for
+from Rattle.crc32fast.specs use after, product, register
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub bytes-register : asked_for.bytes-register-given
+bytes-register = record {
+  loop-rest = λ now. register now.crc now.rest.now ≡ register now.args.crc now.bytes.now;
+  loop-rest-measure = λ now. length now.rest;
+  loop-byte = λ now. register now.crc now.byte-iterator ≡ register now.args.crc now.bytes.now;
+}
+
+abbrev pub combine-product : asked_for.combine-product-given
+combine-product = record {
+  loop-left = λ now.
+      (now.left ≤ 32)
+      × (bit_xor now.sum (product now.left now.a now.power) ≡ product 32 now.a now.b);
+  loop-left-measure = λ now. now.left;
+}
+
+abbrev pub combine-append_zeros : asked_for.combine-append_zeros-given
+combine-append_zeros = record {
+  loop-left = λ now.
+      (now.crc < 2 ^ 32)
+      × (now.left * 2 ^ now.i ≤ now.len)
+      × (after (8 * (now.left * 2 ^ now.i)) now.crc ≡ after (8 * now.len) now.args.crc);
+  loop-left-measure = λ now. now.left;
+}

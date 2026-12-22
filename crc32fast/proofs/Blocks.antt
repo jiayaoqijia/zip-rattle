@@ -1,0 +1,100 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Sixteen bytes in one step, and one byte.
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.crc32fast.specs use after, register
+from Rattle.crc32fast.specs.Lemmas use
+    after-add, after-high, after-xor, folded, one_byte, register-append, register-split
+from native.Bits use bit_xor-zero, bit_xor_assoc, digit_laws, eq_of_test_bit-eq, test_bit_of_lt-two-pow
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- A register's four bytes, each shifted out from its own place
+four_bytes : (n crc : ℕ)
+    → crc < 2 ^ 32
+    → after (24 + n) crc
+    ≡ bit_xor (after (24 + n) (crc % 256))
+        (bit_xor (after (16 + n) (crc / 2 ^ 8 % 256))
+          (bit_xor (after (8 + n) (crc / 2 ^ 16 % 256)) (after n (crc / 2 ^ 24))))
+four_bytes n crc small =
+    ap (after (24 + n)) parts
+    ∙ after-xor (24 + n) _ _
+    ∙ ap (bit_xor (after (24 + n) (crc % 256)))
+        (after-xor (24 + n) _ _
+          ∙ ap₂ bit_xor
+              (moved 8 (16 + n) (24 + n) (crc / 2 ^ 8 % 256) omega)
+              (after-xor (24 + n) _ _
+                ∙ ap₂ bit_xor
+                    (moved 16 (8 + n) (24 + n) (crc / 2 ^ 16 % 256) omega)
+                    (moved 24 n (24 + n) (crc / 2 ^ 24) refl)))
+  where
+    moved : (low rest all x : ℕ) → low + rest ≡ all → after all (x * 2 ^ low) ≡ after rest x
+    moved low rest all x same =
+        ap (λ k. after k (x * 2 ^ low)) (sym same)
+        ∙ after-add low rest (x * 2 ^ low)
+        ∙ ap (after rest) (after-high low x)
+    parts : crc
+        ≡ bit_xor (crc % 2 ^ 8)
+            (bit_xor (crc / 2 ^ 8 % 2 ^ 8 * 2 ^ 8)
+              (bit_xor (crc / 2 ^ 16 % 2 ^ 8 * 2 ^ 16) (crc / 2 ^ 24 * 2 ^ 24)))
+    parts = eq_of_test_bit-eq _ _ λ i. simp digit_laws (grind digit_laws)
+
+-- The first four bytes meet the register's, and the others stay as they are.
+met : (c0 c1 c2 c3 b0 b1 b2 b3 rest : ℕ)
+    → bit_xor (bit_xor c0 (bit_xor c1 (bit_xor c2 c3))) (bit_xor b0 (bit_xor b1 (bit_xor b2 (bit_xor b3 rest))))
+    ≡ bit_xor (bit_xor b0 c0) (bit_xor (bit_xor b1 c1) (bit_xor (bit_xor b2 c2) (bit_xor (bit_xor b3 c3) rest)))
+met c0 c1 c2 c3 b0 b1 b2 b3 rest = eq_of_test_bit-eq _ _ λ i. simp digit_laws grind_qf
+
+-- The code adds them from the left.
+nested : (x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 : ℕ)
+    → bit_xor x0 (bit_xor x1 (bit_xor x2 (bit_xor x3 (bit_xor x4 (bit_xor x5 (bit_xor x6 (bit_xor x7
+        (bit_xor x8 (bit_xor x9 (bit_xor x10 (bit_xor x11 (bit_xor x12 (bit_xor x13 (bit_xor x14 (bit_xor
+        x15 0)))))))))))))))
+    ≡ bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor
+        (bit_xor (bit_xor (bit_xor (bit_xor x0 x1) x2) x3) x4) x5) x6) x7) x8) x9) x10) x11) x12) x13) x14)
+        x15
+nested x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 = simp (bit_xor_assoc, bit_xor-zero) refl
+
+pub sixteen : (crc b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 : ℕ) (others : List ℕ)
+    → crc < 2 ^ 32
+    → register crc
+        (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ others)
+    ≡ register
+        (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor
+          (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor (bit_xor
+            (after 128 (bit_xor b0 (crc % 256)))
+            (after 120 (bit_xor b1 (crc / 2 ^ 8 % 256))))
+            (after 112 (bit_xor b2 (crc / 2 ^ 16 % 256))))
+            (after 104 (bit_xor b3 (crc / 2 ^ 24))))
+            (after 96 b4)) (after 88 b5)) (after 80 b6)) (after 72 b7))
+            (after 64 b8)) (after 56 b9)) (after 48 b10)) (after 40 b11))
+            (after 32 b12)) (after 24 b13)) (after 16 b14)) (after 8 b15))
+        others
+unfolding folded
+sixteen crc b0 b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 others small =
+    register-append crc
+      (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ []) others
+    ∙ ap (λ it. register it others)
+        (register-split crc
+            (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ [])
+          ∙ ap (λ it. bit_xor it (folded
+                (b0 ∷ b1 ∷ b2 ∷ b3 ∷ b4 ∷ b5 ∷ b6 ∷ b7 ∷ b8 ∷ b9 ∷ b10 ∷ b11 ∷ b12 ∷ b13 ∷ b14 ∷ b15 ∷ [])))
+              (four_bytes 104 crc small)
+          ∙ met _ _ _ _ (after 128 b0) (after 120 b1) (after 112 b2) (after 104 b3) _
+          ∙ ap₂ bit_xor (sym (after-xor 128 b0 (crc % 256)))
+              (ap₂ bit_xor (sym (after-xor 120 b1 (crc / 2 ^ 8 % 256)))
+                (ap₂ bit_xor (sym (after-xor 112 b2 (crc / 2 ^ 16 % 256)))
+                  (ap₂ bit_xor (sym (after-xor 104 b3 (crc / 2 ^ 24)))
+                    refl)))
+          ∙ nested _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _)
+
+pub no_more : (crc : ℕ) → register crc [] ≡ crc
+unfolding register
+no_more crc = refl
+
+pub one_more : (crc byte : ℕ) (others : List ℕ)
+    → register crc (byte ∷ others)
+    ≡ register (bit_xor (after 8 (bit_xor byte (crc % 256))) (crc / 2 ^ 8)) others
+unfolding register
+one_more crc byte others = ap (λ it. register it others) (one_byte crc byte)

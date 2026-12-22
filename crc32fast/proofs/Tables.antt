@@ -1,0 +1,49 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Both tables have the right entries. The proof checker computes each of them.
+from RattleGenerated.Prelude use ThisTarget
+mod Tables {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.crc32fast.crate.contracts {𝓁} use table-POWERS-value, table-TABLE-value
+from Rattle.crc32fast.specs use after, product, shifted
+from Rattle.crc32fast.specs.Lemmas use after-add, after-small, product-power
+from native.Bits use test_bit
+from native.Bool use eqb
+from native.List use get_elem?, get_or
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+abbrev matches : (i : ℕ) → List ℕ → Bool
+matches _ [] = true
+matches i (x ∷ xs) = eqb x (after (8 * (i / 256 + 1)) (i % 256)) && matches (suc i) xs
+
+found : (i n : ℕ) (xs : List ℕ) (x : ℕ)
+    → matches i xs ≡ true
+    → get_elem? xs n ≡ some x
+    → x ≡ after (8 * ((i + n) / 256 + 1)) ((i + n) % 256)
+found _ _ [] _ _ e = absurd (cc only e)
+found i zero (y ∷ ys) x m e =
+    let same : i + zero ≡ i = omega in
+    rw same (grind_qf only (m, e))
+found i (suc n) (y ∷ ys) x m e =
+    let next : i + suc n ≡ suc i + n = omega in
+    rw next (found (suc i) n ys x (grind_qf only m) e)
+
+table : matches 0 table-TABLE-value.now ≡ true
+unfolding after shifted test_bit
+table = refl
+
+pub entry_is : (row byte x : ℕ)
+    → byte < 256
+    → get_elem? table-TABLE-value.now (row * 256 + byte) ≡ some x
+    → x ≡ after (8 * (row + 1)) byte
+entry_is row byte x small e =
+    let its_row : (0 + (row * 256 + byte)) / 256 ≡ row = omega in
+    let its_byte : (0 + (row * 256 + byte)) % 256 ≡ byte = omega in
+    found 0 (row * 256 + byte) table-TABLE-value.now x table e
+    ∙ ap (λ r. after (8 * (r + 1)) ((0 + (row * 256 + byte)) % 256)) its_row
+    ∙ ap (after (8 * (row + 1))) its_byte

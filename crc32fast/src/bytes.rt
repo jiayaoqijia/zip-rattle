@@ -1,0 +1,46 @@
+// Copyright 2026 The crc32fast-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The register after some bytes, 16 of them at a time ("slicing by 16").
+
+use crate::table::TABLE;
+
+/// The register `byte` after `row + 1` bytes of 0.
+#[inline(always)]
+fn entry(row: usize, byte: u8) -> u32
+    requires { row < 16 }
+    ensures { result ≡ specs.after (8 * (row + 1)) byte }
+{
+    TABLE[row * 256 + byte as usize]
+}
+
+/// The register after these bytes.
+pub(crate) fn register(crc: u32, bytes: &[u8]) -> u32
+    ensures { result ≡ specs.register crc bytes.now }
+{
+    let mut crc = crc;
+    let mut rest = bytes;
+    while let [b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, others @ ..] = rest {
+        crc = entry(15, *b0 ^ (crc % 256) as u8)
+            ^ entry(14, *b1 ^ ((crc >> 8) % 256) as u8)
+            ^ entry(13, *b2 ^ ((crc >> 16) % 256) as u8)
+            ^ entry(12, *b3 ^ (crc >> 24) as u8)
+            ^ entry(11, *b4)
+            ^ entry(10, *b5)
+            ^ entry(9, *b6)
+            ^ entry(8, *b7)
+            ^ entry(7, *b8)
+            ^ entry(6, *b9)
+            ^ entry(5, *b10)
+            ^ entry(4, *b11)
+            ^ entry(3, *b12)
+            ^ entry(2, *b13)
+            ^ entry(1, *b14)
+            ^ entry(0, *b15);
+        rest = others;
+    }
+    for &byte in rest {
+        crc = entry(0, byte ^ (crc % 256) as u8) ^ crc >> 8;
+    }
+    crc
+}

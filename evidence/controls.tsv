@@ -17,3 +17,10 @@ author	Emit wrong end signature	zip_emit/src/lib.rt	put32(0x06054b50).to_vec()	p
 independent	Allow trailing compressed bytes	zip_data/src/lib.rt	input != packed || output != plain	output != plain	goal returns-clause-exact, line 67 : ⟦result ≡ specs.progress packed plain used made terminal⟧
 independent	Reject one-sided progress	zip_data/src/lib.rt	input == 0 && output == 0	input == 0 || output == 0	goal returns-then-output-eq0-clause-exact, line 66 : ⟦result ≡ specs.progress packed plain used made terminal⟧
 independent	Forget plain bytes consumed	zip_data/src/lib.rt	Some((packed - input, plain - output))	Some((packed - input, plain))	goal returns-clause-exact, line 67 : ⟦result ≡ specs.progress packed plain used made terminal⟧
+crc32fast change	update: no complement on the way out	zip_crc/src/lib.rt	h.finalize() ^ 0xffff_ffff	h.finalize()	goal returns-clause-exact, line 29 : ⟦result ≡ specs.fold c xs.now⟧
+crc32fast change	update: no complement on the way in	zip_crc/src/lib.rt	new_with_initial(c ^ 0xffff_ffff)	new_with_initial(c)	goal returns-clause-exact, line 29 : ⟦result ≡ specs.fold c xs.now⟧
+crc32fast change	update: bytes taken twice	zip_crc/src/lib.rt	h.update(xs);	h.update(xs); h.update(xs);	goal returns-clause-exact, line 29 : ⟦result ≡ specs.fold c xs.now⟧
+crc32fast change	bit: polynomial on even	zip_crc/src/lib.rt	if c % 2 == 0 { c / 2 }	if c % 2 == 1 { c / 2 }	goal returns, line 10 : ⟦result ≡ specs.bit c⟧
+crc32fast change	nibble: three steps	zip_crc/src/lib.rt	{ bit(bit(bit(bit(c)))) }	{ bit(bit(bit(c))) }	goal returns, line 15 : ⟦result ≡ specs.nibble c⟧
+crc32fast change	byte: byte added after the steps	zip_crc/src/lib.rt	{ nibble(nibble(c ^ b as u32)) }	{ nibble(nibble(c)) ^ b as u32 }	goal returns, line 19 : ⟦result ≡ specs.byte c b⟧
+crc32fast change	begin: low bit clear	zip_crc/src/lib.rt	{ 0xffffffff }	{ 0xfffffffe }	goal returns, line 34 : ⟦result ≡ 4294967295⟧

@@ -1,0 +1,50 @@
+// Copyright 2026 The crc32fast-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The register after many bytes of 0, without a step for each.
+//!
+//! Registers are polynomials modulo the one of CRC-32, with the coefficient of x^31 in bit 0. A bit of 0 multiplies
+//! the register by x, and so `len` bytes of 0 multiply it by x to the power of 8 * len.
+
+use crate::table::POWERS;
+
+/// The register after one bit of 0, which is x times the register.
+#[inline(always)]
+fn shifted(crc: u32) -> u32
+    ensures { result ≡ specs.shifted crc }
+{
+    if crc & 1 == 1 { crc >> 1 ^ 0xedb8_8320 } else { crc >> 1 }
+}
+
+/// The product of two polynomials.
+fn product(a: u32, b: u32) -> u32
+    ensures { result ≡ specs.product 32 a b }
+{
+    let mut sum = 0;
+    let mut power = b;
+    let mut left: u32 = 32;
+    while left > 0 {
+        left -= 1;
+        if a >> left & 1 == 1 {
+            sum ^= power;
+        }
+        power = shifted(power);
+    }
+    sum
+}
+
+pub(crate) fn append_zeros(crc: u32, len: u64) -> u32
+    ensures { result ≡ specs.after (8 * len) crc }
+{
+    let mut crc = crc;
+    let mut left = len;
+    let mut i: usize = 0;
+    while left != 0 {
+        if left % 2 == 1 {
+            crc = product(crc, POWERS[i % 32]);
+        }
+        left /= 2;
+        i += 1;
+    }
+    crc
+}

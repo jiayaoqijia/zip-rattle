@@ -1,0 +1,55 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- CRC-32, as the sample code of RFC 1952 computes it in section 8, but with no table.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌/◌
+from Rattle.core.specs.Traits.Hash use State
+pub from Rattle.core.specs.Traits.Hash use its_word
+from native.Bits use test_bit
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+
+-- The register after one bit of 0. If a bit of 1 falls out, the polynomial is added.
+unfoldable pub shifted : (crc : ℕ) → ℕ
+shifted crc = bit_xor (crc / 2) (cond (test_bit crc 0) 0xedb88320 0)
+
+-- The register after this many bits of 0.
+unfoldable pub after : (bits crc : ℕ) → ℕ
+after zero crc = crc
+after (suc n) crc = after n (shifted crc)
+
+-- The register after these bytes. Each one is added to its low bits, and then eight bits are shifted out.
+unfoldable pub register : (crc : ℕ) → List ℕ → ℕ
+register crc [] = crc
+register crc (byte ∷ rest) = register (after 8 (bit_xor crc byte)) rest
+
+-- A checksum is the register with all its bits flipped. This is the checksum after more bytes.
+abbrev pub update : (crc : ℕ) → List ℕ → ℕ
+update crc bytes = bit_xor (register (bit_xor crc 0xffffffff) bytes) 0xffffffff
+
+abbrev pub crc32 : List ℕ → ℕ
+crc32 bytes = update 0 bytes
+
+-- The checksum of some bytes and then `amount` others, from the checksums of both.
+abbrev pub combined : (first second amount : ℕ) → ℕ
+combined first second amount = cond (eqb amount 0) first (bit_xor (after (8 * amount) first) second)
+
+-- All that a `Hasher` holds
+pub record Checksum : Type 0 where
+  pub crc : ℕ
+  pub amount : ℕ
+
+-- For the standard library's hashes, it's the checksum alone.
+abbrev pub hashing : (crc : ℕ) → State
+hashing crc = record { word = crc; step = λ bytes word. update word bytes }
+
+-- ---- For the contracts of functions that aren't public
+
+-- The product of two registers as polynomials, from the lowest `n` bits of the first.
+unfoldable pub product : (n a b : ℕ) → ℕ
+product zero _ _ = 0
+product (suc n) a b = bit_xor (cond (test_bit a n) b 0) (product n a (shifted b))

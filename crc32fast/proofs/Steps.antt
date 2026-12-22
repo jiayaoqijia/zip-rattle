@@ -1,0 +1,86 @@
+-- Copyright 2026 The crc32fast-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What one step of each loop in `combine.rt` keeps.
+
+from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.crc32fast.specs use after, product, shifted
+from Rattle.crc32fast.specs.Lemmas use after-add
+from native.Bits use
+    bit_and-one, bit_xor-zero, bit_xor_assoc, lt-two-pow_self, test_bit, test_bit-div-two-pow
+from native.Nat use mul-le-mul, pow-suc
+from std.Bool use cond
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- The bits of the length
+
+pub odd : (left i crc : ℕ)
+    → left % 2 ≡ 1
+    → after (8 * (left / 2 * 2 ^ suc i)) (after (8 * 2 ^ i) crc) ≡ after (8 * (left * 2 ^ i)) crc
+odd left i crc is_odd =
+    sym (after-add (8 * 2 ^ i) (8 * (left / 2 * 2 ^ suc i)) crc)
+    ∙ ap (λ k. after k crc) same
+  where
+    doubled : left / 2 * 2 ^ suc i ≡ 2 * (left / 2 * 2 ^ i)
+    doubled = ap (λ p. left / 2 * p) (pow-suc 2 i) ∙ omega
+    whole : left ≡ 2 * (left / 2) + 1
+    whole = omega is_odd
+    split : left * 2 ^ i ≡ 2 * (left / 2 * 2 ^ i) + 2 ^ i
+    split = ap (λ n. n * 2 ^ i) whole ∙ omega
+    same : 8 * 2 ^ i + 8 * (left / 2 * 2 ^ suc i) ≡ 8 * (left * 2 ^ i)
+    same = omega (doubled, split)
+
+pub even : (left i : ℕ) → ¬ (left % 2 ≡ 1) → left / 2 * 2 ^ suc i ≡ left * 2 ^ i
+even left i is_even =
+    ap (λ p. left / 2 * p) (pow-suc 2 i)
+    ∙ omega (ap (λ n. n * 2 ^ i) whole)
+  where
+    whole : left ≡ 2 * (left / 2)
+    whole = omega is_even
+
+pub less : (left i len : ℕ) → left * 2 ^ i ≤ len → left / 2 * 2 ^ suc i ≤ len
+less left i len h =
+    let halved : 2 * (left / 2) * 2 ^ i ≤ left * 2 ^ i = mul-le-mul omega omega in
+    let same : left / 2 * 2 ^ suc i ≡ 2 * (left / 2) * 2 ^ i = ap (λ p. left / 2 * p) (pow-suc 2 i) ∙ omega in
+    omega (halved, same, h)
+
+pub few : (left i len : ℕ) → ¬ (left ≡ 0) → left * 2 ^ i ≤ len → len < 2 ^ 64 → i + 1 < 2 ^ 64
+few left i len some_left h small =
+    let at_least : 1 * 2 ^ i ≤ left * 2 ^ i = mul-le-mul omega omega in
+    omega (at_least, h, small, lt-two-pow_self i)
+
+-- ---- The bits of a factor
+
+its_bit : (a n : ℕ) → bit_and (a / 2 ^ n) 1 ≡ cond (test_bit a n) 1 0
+its_bit a n =
+    bit_and-one (a / 2 ^ n)
+    ∙ ap (λ c. cond c 1 0) (test_bit-div-two-pow n a 0 ∙ ap (test_bit a) omega)
+
+pub taken : (a n sum power sum2 : ℕ)
+    → bit_and (a / 2 ^ n) 1 ≡ 1
+    → sum2 ≡ bit_xor sum power
+    → sum2 ≡ bit_xor sum (cond (test_bit a n) power 0)
+taken a n sum power sum2 set e = grind_qf only (its_bit a n, set, e)
+
+pub skipped : (a n sum power sum2 : ℕ)
+    → ¬ (bit_and (a / 2 ^ n) 1 ≡ 1)
+    → sum2 ≡ sum
+    → sum2 ≡ bit_xor sum (cond (test_bit a n) power 0)
+skipped a n sum power sum2 unset e = grind_qf only (its_bit a n, unset, e, bit_xor-zero sum)
+
+pub product-step : (a left n sum power sum2 : ℕ)
+    → left ≡ suc n
+    → sum2 ≡ bit_xor sum (cond (test_bit a n) power 0)
+    → bit_xor sum2 (product n a (shifted power)) ≡ bit_xor sum (product left a power)
+unfolding product
+product-step a left n sum power sum2 more e =
+    rw (e, more) (bit_xor_assoc sum (cond (test_bit a n) power 0) (product n a (shifted power)))
+
+pub product-done : (a left sum power : ℕ) → left ≤ 0 → sum ≡ bit_xor sum (product left a power)
+unfolding product
+product-done a left sum power none =
+    let same : left ≡ 0 = omega in rw same (sym (bit_xor-zero sum))
+
+pub zeros-done : (left i crc : ℕ) → left ≡ 0 → crc ≡ after (8 * (left * 2 ^ i)) crc
+unfolding after
+zeros-done left i crc none = let same : 8 * (left * 2 ^ i) ≡ 0 = rw none omega in rw same refl
