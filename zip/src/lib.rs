@@ -26,6 +26,8 @@ pub struct Entry {
     comment: Vec<u8>,
     flags: u16,
     crc: u32,
+    method: u16,
+    packed: u32,
     size: u32,
     start: u32,
     payload: u64,
@@ -40,6 +42,13 @@ impl Entry {
     }
     pub fn crc32(&self) -> u32 {
         self.crc
+    }
+    /// ZIP method number, 0 for Stored or 8 for DEFLATE.
+    pub fn method(&self) -> u16 {
+        self.method
+    }
+    pub fn compressed_size(&self) -> u64 {
+        self.packed as u64
     }
     pub fn size(&self) -> u64 {
         self.size as u64

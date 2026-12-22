@@ -5,3 +5,5 @@ local_path_override(
     module_name = "rattle",
     path = "../rattle/rattle",
 )
+
+bazel_dep(name = "miniz_oxide_rattle")

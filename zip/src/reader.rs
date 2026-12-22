@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 use super::*;
+use miniz_oxide::{
+    DataFormat, MZFlush, MZStatus,
+    inflate::stream::{InflateState, inflate},
+};
 use std::{
     collections::BTreeMap,
     io::{Read, Seek, SeekFrom},
@@ -16,9 +20,73 @@ pub struct ZipFile<'a, R> {
     source: &'a mut R,
     info: &'a Entry,
     left: u64,
+    decoder: Option<Decoder>,
     crc: u32,
     verified: bool,
     failed: bool,
+}
+
+/// packed counts *all* unconsumed compressed bytes including the
+/// current buffered suffix. Refill only when the suffix is empty.
+struct Decoder {
+    state: InflateState,
+    buf: Vec<u8>,
+    lo: usize,
+    hi: usize,
+    packed: u64,
+    terminal: bool,
+}
+
+impl Decoder {
+    fn new(info: &Entry) -> Self {
+        Self {
+            state: InflateState::with_limit(DataFormat::Raw, info.size()),
+            buf: vec![0; 8192],
+            lo: 0,
+            hi: 0,
+            packed: info.compressed_size(),
+            terminal: false,
+        }
+    }
+    fn read(
+        &mut self,
+        source: &mut impl Read,
+        out: &mut [u8],
+        left: &mut u64,
+    ) -> io::Result<usize> {
+        while !self.terminal {
+            if self.lo == self.hi && self.packed != 0 {
+                let cap = self.buf.len().min(self.packed as usize);
+                let n = source.read(&mut self.buf[..cap])?;
+                if n == 0 || n > cap {
+                    return Err(ErrorKind::UnexpectedEof.into());
+                }
+                self.lo = 0;
+                self.hi = n;
+            }
+            let input = &self.buf[self.lo..self.hi];
+            let mode = if input.len() as u64 == self.packed {
+                MZFlush::Finish
+            } else {
+                MZFlush::None
+            };
+            let report = inflate(&mut self.state, input, out, mode);
+            self.terminal = report.status.map_err(|_| invalid())? == MZStatus::StreamEnd;
+            let used = report.bytes_consumed;
+            let made = report.bytes_written;
+            if used > input.len() || made > out.len() {
+                return Err(invalid());
+            }
+            (self.packed, *left) =
+                zip_data::progress(self.packed, *left, used, made, self.terminal)
+                    .ok_or_else(invalid)?;
+            self.lo += used;
+            if made > 0 {
+                return Ok(made);
+            }
+        }
+        Ok(0)
+    }
 }
 
 fn seek(r: &mut impl Seek, pos: u64) -> io::Result<()> {
@@ -91,7 +159,7 @@ impl<R: Read + Seek> ZipArchive<R> {
             reader.read_exact(&mut h)?;
             let (flags, method, crc, packed, size) =
                 zip_header::fields(&h, true).ok_or_else(invalid)?;
-            if !zip_data::allowed(flags, method, packed, size, false) {
+            if !zip_data::allowed(flags, method, packed, size, true) {
                 return Err(invalid());
             }
             let (n, x, c, start) = zip_header::central(&h).ok_or_else(invalid)?;
@@ -102,7 +170,7 @@ impl<R: Read + Seek> ZipArchive<R> {
             }
             charge(&mut budget, size as u64, meta)?;
             let name = label(&bytes(&mut reader, n)?, flags)?.to_owned();
-            if (name.ends_with('/') && size != 0)
+            if (name.ends_with('/') && (size != 0 || method != 0))
                 || names.insert(name.clone(), entries.len()).is_some()
             {
                 return Err(invalid());
@@ -116,6 +184,8 @@ impl<R: Read + Seek> ZipArchive<R> {
                 name,
                 flags,
                 crc,
+                method,
+                packed,
                 size,
                 start,
                 payload: 0,
@@ -139,8 +209,8 @@ impl<R: Read + Seek> ZipArchive<R> {
             reader.read_exact(&mut h)?;
             let (f, m, c, p, s) = zip_header::fields(&h, false).ok_or_else(invalid)?;
             if f != item.flags
-                || m != 0
-                || !zip_data::local(f, c, p, s, item.crc, item.size, item.size)
+                || m != item.method
+                || !zip_data::local(f, c, p, s, item.crc, item.packed, item.size)
             {
                 return Err(invalid());
             }
@@ -154,13 +224,13 @@ impl<R: Read + Seek> ZipArchive<R> {
             }
             extra(&mut reader, x)?;
             let (offset, width) =
-                zip_layout::between(item.payload, item.size, boundary, item.uses_descriptor())
+                zip_layout::between(item.payload, item.packed, boundary, item.uses_descriptor())
                     .ok_or_else(invalid)?;
             if width != 0 {
                 seek(&mut reader, offset)?;
                 let mut d = [0; 16];
                 reader.read_exact(&mut d[..width])?;
-                if !zip_data::descriptor(&d[..width], item.crc, item.size, item.size) {
+                if !zip_data::descriptor(&d[..width], item.crc, item.packed, item.size) {
                     return Err(invalid());
                 }
             }
@@ -203,6 +273,7 @@ impl<R: Read + Seek> ZipArchive<R> {
             source: &mut self.reader,
             info,
             left: info.size(),
+            decoder: (info.method == 8).then(|| Decoder::new(info)),
             crc: zip_crc::begin(),
             verified: false,
             failed: false,
@@ -249,22 +320,34 @@ impl<R: Read> Read for ZipFile<'_, R> {
         if out.is_empty() || self.verified {
             return Ok(0);
         }
-        if self.left == 0 {
-            if zip_crc::finish(self.crc) != self.info.crc {
-                self.failed = true;
-                return Err(invalid());
+        if let Some(decoder) = self.decoder.as_mut() {
+            match decoder.read(self.source, out, &mut self.left) {
+                Ok(0) => (),
+                Ok(n) => {
+                    self.crc = zip_crc::update(self.crc, &out[..n]);
+                    return Ok(n);
+                }
+                Err(e) => {
+                    self.failed = e.kind() != ErrorKind::Interrupted;
+                    return Err(e);
+                }
             }
-            self.verified = true;
-            return Ok(0);
+        } else if self.left > 0 {
+            let cap = out.len().min(self.left as usize);
+            let n = self.source.read(&mut out[..cap])?;
+            if n == 0 || n > cap {
+                self.failed = true;
+                return Err(ErrorKind::UnexpectedEof.into());
+            }
+            self.crc = zip_crc::update(self.crc, &out[..n]);
+            self.left -= n as u64;
+            return Ok(n);
         }
-        let cap = out.len().min(self.left as usize);
-        let n = self.source.read(&mut out[..cap])?;
-        if n == 0 || n > cap {
+        if self.left != 0 || zip_crc::finish(self.crc) != self.info.crc {
             self.failed = true;
-            return Err(ErrorKind::UnexpectedEof.into());
+            return Err(invalid());
         }
-        self.crc = zip_crc::update(self.crc, &out[..n]);
-        self.left -= n as u64;
-        Ok(n)
+        self.verified = true;
+        Ok(0)
     }
 }

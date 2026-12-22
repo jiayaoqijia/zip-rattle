@@ -28,7 +28,9 @@ impl<'a> Input<'a> {
 struct Expected<'a> {
     name: &'a str,
     comment: &'a [u8],
+    method: u16,
     crc: u32,
+    packed: u64,
     header: u64,
     start: u64,
     data: &'a [u8],
@@ -85,8 +87,8 @@ fn compare(
             step,
             blocked: items
                 .iter()
-                .filter(|e| !e.data.is_empty())
-                .map(|e| (e.start, e.start + e.data.len() as u64))
+                .filter(|e| e.packed > 0)
+                .map(|e| (e.start, e.start + e.packed))
                 .collect(),
             opening: &opening,
         },
@@ -106,12 +108,22 @@ fn compare(
         assert_eq!(f.size(), e.data.len() as u64);
         assert_eq!(f.header_start(), e.header);
         assert_eq!(f.data_start(), e.start);
+        assert_eq!(f.method(), e.method);
+        assert_eq!(f.compressed_size(), e.packed);
         assert_eq!(f.crc32(), e.crc);
         assert_eq!(f.uses_descriptor(), stream && !f.is_dir());
         assert_eq!(f.read(&mut []).unwrap(), 0);
         assert!(!f.verified());
         let mut got = vec![];
-        f.read_to_end(&mut got).unwrap();
+        let mut buf = vec![0; step];
+        loop {
+            let n = f.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            got.extend(&buf[..n]);
+            assert!(!f.verified());
+        }
         assert!(f.verified());
         assert_eq!(got, e.data);
         drop(f);
@@ -129,7 +141,11 @@ fn compare(
         if item.name.ends_with('/') {
             writer.add_directory(item.name, item.comment).unwrap();
         } else {
-            writer.start_file(item.name, item.comment).unwrap();
+            if item.method == 8 {
+                writer.start_deflated_file(item.name, item.comment).unwrap();
+            } else {
+                writer.start_file(item.name, item.comment).unwrap();
+            }
             for xs in item.data.chunks(step) {
                 writer.write_all(xs).unwrap();
             }
@@ -141,6 +157,7 @@ fn compare(
     assert_eq!(check.comment(), comment);
     for item in items {
         let mut f = check.by_name(item.name).unwrap();
+        assert_eq!(f.method(), item.method);
         assert_eq!(f.comment_raw(), item.comment);
         assert_eq!(f.uses_descriptor(), !f.is_dir());
         let mut got = vec![];
@@ -155,7 +172,9 @@ fn main() {
     let mut input = Input(&file);
     let mut output = vec![];
     let mut passed = 0;
-    for k in 0..66 {
+    let mut dynamic = 0;
+    let mut compressed = 0;
+    for k in 0..132 {
         let raw = input.blob();
         let comment = input.blob();
         let mut items = vec![];
@@ -163,31 +182,47 @@ fn main() {
             items.push(Expected {
                 name: std::str::from_utf8(input.blob()).unwrap(),
                 comment: input.blob(),
+                method: input.num() as u16,
                 crc: input.num(),
+                packed: input.num() as u64,
                 header: input.num() as u64,
                 start: input.num() as u64,
                 data: input.blob(),
             });
         }
+        for item in &items {
+            if item.method == 8 {
+                compressed += 1;
+                assert!(item.packed > 0);
+                if (raw[item.start as usize] >> 1) & 3 == 2 {
+                    dynamic += 1;
+                }
+            }
+        }
         let mut first = None;
         for step in [1, 2, 17, 513, 8192] {
             let result = compare(raw, comment, &items, step, k % 2 == 1);
+            output.extend((result.len() as u32).to_le_bytes());
+            output.extend_from_slice(&result);
             if let Some(ref saved) = first {
-                assert_eq!(&result, saved);
+                if k < 66 {
+                    assert_eq!(&result, saved);
+                }
             } else {
                 first = Some(result);
             }
             passed += 1;
         }
-        let bytes = first.unwrap();
-        output.extend((bytes.len() as u32).to_le_bytes());
-        output.extend(bytes);
     }
     assert!(input.0.is_empty());
-    assert_eq!(passed, 330);
+    assert_eq!(passed, 660);
+    assert_eq!(compressed, 448);
+    assert!(dynamic > 0);
+    println!("Upstream DEFLATE members {compressed}, first block dynamic {dynamic}");
     limits_and_records();
     rare_layouts();
     write_failures();
+    compressed_members();
     std::fs::write(std::env::args().nth(2).unwrap(), output).unwrap();
     println!("ZIP32 replay {passed} passed, 0 failed");
 }
@@ -413,4 +448,113 @@ fn write_failures() {
     assert_eq!(a.entries()[0].size(), 3);
     assert_eq!(a.entries()[1].size(), 0);
     a.verify_all().unwrap();
+}
+
+fn framed(payload: &[u8], size: u32, crc: u32) -> Vec<u8> {
+    let packed = payload.len() as u32;
+    let mut wire = zip_emit::local(8, 8, 1);
+    wire.push(b'a');
+    wire.extend(payload);
+    wire.extend(zip_data::encode(crc, packed, size));
+    let at = wire.len() as u32;
+    wire.extend(zip_emit::central(8, 8, crc, packed, size, 1, 0, false, 0));
+    wire.push(b'a');
+    wire.extend(zip_emit::end(1, 47, at, 0));
+    wire
+}
+
+fn compressed_members() {
+    assert_eq!(zip_data::progress(4, 5, 2, 0, false), Some((2, 5)));
+    assert_eq!(zip_data::progress(4, 5, 0, 2, false), Some((4, 3)));
+    assert_eq!(zip_data::progress(4, 5, 0, 0, false), None);
+    assert_eq!(zip_data::progress(4, 5, 3, 5, true), None);
+    assert_eq!(zip_data::progress(4, 5, 4, 4, true), None);
+    assert_eq!(zip_data::progress(4, 5, 4, 5, true), Some((0, 0)));
+    assert_eq!(zip_data::progress(0, 0, 0, 0, true), Some((0, 0)));
+    assert_eq!(zip_data::progress(4, 5, usize::MAX, 2, false), None);
+    assert_eq!(zip_data::progress(4, 5, 2, usize::MAX, false), None);
+    let exact = Limits {
+        member_bytes: 0,
+        total_bytes: 0,
+        ..CAP
+    };
+    ZipArchive::new(Cursor::new(framed(&[3, 0], 0, 0)), exact)
+        .unwrap()
+        .verify_all()
+        .unwrap();
+    let mut bad = ZipArchive::new(Cursor::new(framed(&[3, 0], 0, 1)), exact).unwrap();
+    let mut f = bad.by_index(0).unwrap();
+    assert_eq!(f.read(&mut []).unwrap(), 0);
+    assert!(f.read(&mut [0; 1]).is_err());
+    assert!(!f.verified());
+    assert!(f.finish().is_err());
+
+    // A valid final stored DEFLATE block yielding one byte.
+    let raw = [1, 1, 0, 254, 255, b'A'];
+    let crc = 0xd3d99e8b;
+    ZipArchive::new(Cursor::new(framed(&raw, 1, crc)), CAP)
+        .unwrap()
+        .verify_all()
+        .unwrap();
+    let mut trailing = raw.to_vec();
+    trailing.push(0);
+    for wire in [
+        framed(&raw, 2, crc),
+        framed(&raw, 0, crc),
+        framed(&raw, 1, crc ^ 1),
+        framed(&trailing, 1, crc),
+        framed(&[3, 0, 3, 0], 0, 0),
+        framed(&[7], 0, 0),
+        framed(&[], 0, 0),
+    ] {
+        let mut archive = ZipArchive::new(Cursor::new(wire), CAP).unwrap();
+        assert!(archive.verify_all().is_err());
+    }
+    for cut in 0..raw.len() {
+        let mut a = ZipArchive::new(Cursor::new(framed(&raw[..cut], 1, crc)), CAP).unwrap();
+        assert!(a.verify_all().is_err());
+    }
+
+    let mut seed = 4321u32;
+    let input: Vec<_> = (0..40000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 24) as u8
+        })
+        .collect();
+    let mut z = ZipWriter::new_stream(Sink(vec![], 3), CAP, b"").unwrap();
+    z.start_deflated_file("a", b"").unwrap();
+    let n = z.write(&input).unwrap();
+    assert!(n > 0 && n < input.len());
+    z.write_all(&input[n..]).unwrap();
+    z.flush().unwrap();
+    z.flush().unwrap();
+    z.write_all(b"tail").unwrap();
+    z.flush().unwrap();
+    z.flush().unwrap();
+    z.start_deflated_file("b", b"").unwrap();
+    z.flush().unwrap();
+    z.flush().unwrap();
+    z.start_file("c", b"").unwrap();
+    z.write_all(b"after").unwrap();
+    let bytes = z.finish().unwrap().0;
+    let mut a = ZipArchive::new(Cursor::new(&bytes), CAP).unwrap();
+    assert!(a.entries()[0].compressed_size() > 8192);
+    let mut sample = vec![];
+    a.by_index(0).unwrap().read_to_end(&mut sample).unwrap();
+    assert_eq!(sample, [&input[..], b"tail"].concat());
+    assert_eq!(a.entries()[1].size(), 0);
+    assert_eq!(a.entries()[1].method(), 8);
+    assert_eq!(a.entries()[2].method(), 0);
+    a.verify_all().unwrap();
+
+    // Failure to drain a previously accepted chunk must happen before
+    // new bytes are accepted. Any partial wire output is discarded.
+    let mut sink = Fault::default();
+    let mut w = ZipWriter::new_stream(&mut sink, CAP, b"").unwrap();
+    w.start_deflated_file("a", b"").unwrap();
+    assert!(w.write(&input).unwrap() > 0);
+    assert!(w.write(b"bad").is_err());
+    assert!(w.finish().is_err());
+    assert_eq!(sink.calls, 4);
 }

@@ -5,6 +5,7 @@ rattle_library(
     visibility = ["//visibility:public"],
     deps = [
         "@rattle//library/std",
+        "@miniz_oxide_rattle//miniz_oxide:miniz_oxide",
         "//zip_le",
         "//zip_emit",
         "//zip_budget",

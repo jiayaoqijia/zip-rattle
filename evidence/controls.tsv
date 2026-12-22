@@ -11,3 +11,9 @@ author	Reject the last half-word	zip_le/src/lib.rt	p > xs.len() - 2	p >= xs.len(
 author	Accept a one-byte gap	zip_layout/src/lib.rt	n != 12 && n != 16	n != 1 && n != 16	goal returns-then-n-ne16-clause-exact, line 45 : ⟦result ≡ specs.between body packed next descriptor⟧
 author	Use wrong descriptor signature	zip_data/src/lib.rt	0x08074b50) { return false;	0x08074b51) { return false;	goal returns-then-not-eq-clause-exact, line 33 : ⟦result ≡ specs.descriptor xs.now crc packed size⟧
 author	Allow a zero-length name	zip_header/src/lib.rt	name == 0 || half(h, 26)?	name == 1 || half(h, 26)?	goal returns-then-half-name, line 41 : ⟦result ≡ specs.local h.now name⟧
+author	Omit final complement	zip_crc/src/lib.rt	{ !c }	{ c }	goal returns, line 37 : ⟦result ≡ 4294967295 - c⟧
+author	Reject exact member cap	zip_budget/src/lib.rt	size > cap	size >= cap	goal returns-then-size-cap-clause-exact, line 14 : ⟦result ≡ specs.grow used n cap⟧
+author	Emit wrong end signature	zip_emit/src/lib.rt	put32(0x06054b50).to_vec()	put32(0x06054b51).to_vec()	goal returns-clause-exact, line 65 : ⟦result ≡ specs.end count size start comment⟧
+independent	Allow trailing compressed bytes	zip_data/src/lib.rt	input != packed || output != plain	output != plain	goal returns-clause-exact, line 67 : ⟦result ≡ specs.progress packed plain used made terminal⟧
+independent	Reject one-sided progress	zip_data/src/lib.rt	input == 0 && output == 0	input == 0 || output == 0	goal returns-then-output-eq0-clause-exact, line 66 : ⟦result ≡ specs.progress packed plain used made terminal⟧
+independent	Forget plain bytes consumed	zip_data/src/lib.rt	Some((packed - input, plain - output))	Some((packed - input, plain))	goal returns-clause-exact, line 67 : ⟦result ≡ specs.progress packed plain used made terminal⟧

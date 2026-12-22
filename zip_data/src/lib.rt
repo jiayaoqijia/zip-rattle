@@ -48,3 +48,21 @@ pub fn encode(crc: u32, packed: u32, size: u32) -> Vec<u8>
     out.extend_from_slice(&zip_le::put32(size));
     out
 }
+
+/// Remaining compressed and plain extents after one codec step.
+/// A nonfinal step must make progress. Only a final step may report
+/// zero progress, and it must exhaust both declared sizes exactly.
+pub fn progress(packed: u64, plain: u64, used: usize, made: usize, terminal: bool) -> Option<(u64, u64)>
+    ensures exact { result ≡ specs.progress packed plain used made terminal }
+    ensures input { (r : _) → result ≡ Some r → r.0 + used ≡ packed }
+    ensures output { (r : _) → result ≡ Some r → r.1 + made ≡ plain }
+    ensures closed { (r : _) → result ≡ Some r → terminal ≡ true → (r.0 ≡ 0) × (r.1 ≡ 0) }
+{
+    let input = used as u64;
+    let output = made as u64;
+    if input > packed || output > plain { return None; }
+    if terminal {
+        if input != packed || output != plain { return None; }
+    } else if input == 0 && output == 0 { return None; }
+    Some((packed - input, plain - output))
+}

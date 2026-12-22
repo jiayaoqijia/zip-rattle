@@ -3,7 +3,7 @@
 use std::io::{self, Cursor, Read, Seek, Write};
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::FullFileOptions};
 
-fn populate<W: Write + Seek>(w: &mut ZipWriter<W>, seed: usize) {
+fn populate<W: Write + Seek>(w: &mut ZipWriter<W>, seed: usize, mixed: bool) {
     if seed == 0 {
         return;
     }
@@ -23,23 +23,42 @@ fn populate<W: Write + Seek>(w: &mut ZipWriter<W>, seed: usize) {
         513,
         seed * 19,
         if seed == 32 { 32769 } else { 261 },
+        if seed == 32 { 16385 } else { 192 },
+        if seed == 32 { 24576 } else { 32 },
     ]
     .into_iter()
     .enumerate()
     {
+        if !mixed && j > 6 {
+            break;
+        }
         let name = if j == 3 {
             "données/東京".to_owned()
         } else {
             format!("folder/{j}-{}", "x".repeat(seed))
         };
         let mut opts = FullFileOptions::default()
-            .compression_method(CompressionMethod::Stored)
+            .compression_method(if mixed && j != 2 && j != 4 {
+                CompressionMethod::Deflated
+            } else {
+                CompressionMethod::Stored
+            })
             .with_file_comment(format!("item {j}"));
         if seed % 2 == 1 {
             opts = opts.with_alignment(64);
         }
         w.start_file(name, opts).unwrap();
-        let data: Vec<u8> = (0..n).map(|i| (seed * 5 + i * 31 + j) as u8).collect();
+        let mut sequence = 123456u32;
+        let data: Vec<u8> = (0..n)
+            .map(|i| match j {
+                7 => {
+                    sequence = sequence.wrapping_mul(1664525).wrapping_add(1013904223);
+                    (sequence >> 24) as u8
+                }
+                8 => b"aaaabbccddeeeeee"[i % 16],
+                _ => (seed * 5 + i * 31 + j) as u8,
+            })
+            .collect();
         for chunk in data.chunks(67) {
             w.write_all(chunk).unwrap();
         }
@@ -65,9 +84,15 @@ fn describe(bytes: &[u8], positions: bool) -> Vec<u8> {
         assert_eq!(file.name().unwrap().as_bytes(), name);
         blob(&mut out, &name);
         blob(&mut out, file.comment_raw());
-        assert_eq!(file.compression(), CompressionMethod::Stored);
+        let method = match file.compression() {
+            CompressionMethod::Stored => 0,
+            CompressionMethod::Deflated => 8,
+            _ => panic!("unexpected compression"),
+        };
+        number(&mut out, method);
         number(&mut out, file.crc32() as u64);
         if positions {
+            number(&mut out, file.compressed_size());
             number(&mut out, file.header_start());
             number(&mut out, file.data_start().unwrap());
         }
@@ -75,7 +100,9 @@ fn describe(bytes: &[u8], positions: bool) -> Vec<u8> {
         let mut content = vec![];
         file.read_to_end(&mut content).unwrap();
         assert_eq!(file.size(), content.len() as u64);
-        assert_eq!(file.size(), file.compressed_size());
+        if method == 0 {
+            assert_eq!(file.size(), file.compressed_size());
+        }
         blob(&mut out, &content);
         drop(file);
         let mut again = vec![];
@@ -88,14 +115,14 @@ fn describe(bytes: &[u8], positions: bool) -> Vec<u8> {
     out
 }
 
-fn original(seed: usize, stream: bool) -> Vec<u8> {
+fn original(seed: usize, stream: bool, mixed: bool) -> Vec<u8> {
     if stream {
         let mut w = ZipWriter::new_stream(Vec::new());
-        populate(&mut w, seed);
+        populate(&mut w, seed, mixed);
         w.finish().unwrap().into_inner()
     } else {
         let mut w = ZipWriter::new(Cursor::new(Vec::new()));
-        populate(&mut w, seed);
+        populate(&mut w, seed, mixed);
         w.finish().unwrap().into_inner()
     }
 }
@@ -105,29 +132,38 @@ fn main() {
     let mut dst = io::BufWriter::new(io::stdout().lock());
     let mut src = io::stdin().lock();
     let mut count = 0;
-    for seed in 0..=32 {
-        for stream in [false, true] {
-            let wire = original(seed, stream);
-            if check {
-                let mut len = [0; 4];
-                src.read_exact(&mut len).unwrap();
-                let n = u32::from_le_bytes(len) as usize;
-                assert!(n < 200000);
-                let mut rebuilt = vec![0; n];
-                src.read_exact(&mut rebuilt).unwrap();
-                assert_eq!(describe(&wire, false), describe(&rebuilt, false));
-            } else {
-                let mut record = vec![];
-                blob(&mut record, &wire);
-                record.extend(describe(&wire, true));
-                dst.write_all(&record).unwrap();
+    let mut checked = 0;
+    for mixed in [false, true] {
+        for seed in 0..=32 {
+            for stream in [false, true] {
+                let wire = original(seed, stream, mixed);
+                if check {
+                    let expected = describe(&wire, false);
+                    for _ in 0..5 {
+                        let mut len = [0; 4];
+                        src.read_exact(&mut len).unwrap();
+                        let n = u32::from_le_bytes(len) as usize;
+                        assert!(n < 200000);
+                        let mut rebuilt = vec![0; n];
+                        src.read_exact(&mut rebuilt).unwrap();
+                        assert_eq!(expected, describe(&rebuilt, false));
+                        checked += 1;
+                    }
+                } else {
+                    let mut record = vec![];
+                    blob(&mut record, &wire);
+                    record.extend(describe(&wire, true));
+                    dst.write_all(&record).unwrap();
+                }
+                count += 1;
             }
-            count += 1;
         }
     }
+    assert_eq!(count, 132);
     if check {
         assert_eq!(src.read(&mut [0]).unwrap(), 0);
-        writeln!(dst, "upstream ZIP readback {count} passed, 0 failed").unwrap();
+        assert_eq!(checked, 660);
+        writeln!(dst, "upstream ZIP readback {checked} passed, 0 failed").unwrap();
     }
     dst.flush().unwrap();
 }

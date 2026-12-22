@@ -5,7 +5,7 @@
     {
       "name": "zip-rattle",
       "source": "./",
-      "description": "Read or write stored ZIP32 members with explicit byte and entry budgets."
+      "description": "Read or write Stored and DEFLATE ZIP32 members with explicit byte and entry budgets."
     }
   ]
 }

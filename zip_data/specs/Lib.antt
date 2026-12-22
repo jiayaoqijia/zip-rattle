@@ -25,3 +25,9 @@ descriptor xs crc packed size =
 
 abbrev pub encode : ℕ → ℕ → ℕ → List ℕ
 encode crc packed size = le.put32 0x08074b50 ++ le.put32 crc ++ le.put32 packed ++ le.put32 size
+
+abbrev pub progress : ℕ → ℕ → ℕ → ℕ → Bool → Option (ℕ × ℕ)
+progress packed plain used made terminal =
+    cond (leb used packed && leb made plain &&
+        cond terminal (eqb used packed && eqb made plain) (ltb 0 used || ltb 0 made))
+        (Some (packed - used, plain - made)) None
