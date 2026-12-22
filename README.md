@@ -68,6 +68,26 @@ flowchart LR
 | Data | Equal packed and plain sizes for Stored. Exactly one raw stream for DEFLATE. With bit 3 set, require zero fields in the local header and an exact 12- or 16-byte descriptor. Determine the width from offsets, even when the CRC equals the optional signature. |
 | Limits | Set `entries`, `member_bytes`, `total_bytes` and `metadata_bytes`. The two data budgets apply to uncompressed sizes. Metadata includes the archive comment and variable name, extra and comment bytes on the wire, counting local and central copies. These limits do not bound process memory or repeated reads. |
 
+## Benchmarks
+
+Time per MiB of plain data for an archive of 16 members of 64 KiB of text-like data, and the lower the better. `Rust` is
+zip 9.10.0 with flate2 and zlib-rs at the default level, compiled by rustc 1.97 with LTO. Rattle always assumes AVX2, and
+the last column lets rustc assume it too.
+
+| Operation | This crate | Rust | Rust with AVX2 |
+|:--|--:|--:|--:|
+| Write, Stored | 10.7 ms | **0.14 ms** | 0.14 ms |
+| Read, Stored | 10.9 ms | **0.11 ms** | 0.11 ms |
+| Write, DEFLATE | 73.2 ms | 63.3 ms | **62.0 ms** |
+| Read, DEFLATE | 53.0 ms | **3.7 ms** | 5.0 ms |
+| Archive with DEFLATE | 651,356 bytes | **339,287 bytes** | 339,287 bytes |
+
+Best of 15 runs, three times, on a shared cloud machine (Intel Xeon at 2.2 GHz) under heavy load from other builds, so
+small differences mean little. This port is much slower. Stored members spend nearly all their time in the CRC, which
+`zip_crc` computes one bit at a time. The encoder uses only fixed Huffman codes, so its archives are larger. Reading
+DEFLATE is about ten times slower than zlib-rs. `bazel-bin/bench/bench` and `cargo run --release` in `bench/rust` run
+the two programs.
+
 ## Formal verification
 
 See [SOUNDNESS.md](SOUNDNESS.md) for the AnTT models, trust boundary and value controls. Individual contracts are total. There is no whole-archive validity or interoperability theorem.

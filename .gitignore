@@ -6,4 +6,4 @@
 /tests/vectors/
 /tests/oracle/target/
 /bench/rust/target/
-/bench/rust/Cargo.lock
+/bench/rust/target*/
