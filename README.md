@@ -8,12 +8,11 @@
 
 ## Quickstart
 
-Use x86-64 Linux, Bazel 9.3.1, Rust 1.97 and a built [Rattle checkout](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) next to this repository. Set `MINIZ_ROOT` to the absolute path of a clean `miniz_oxide-rattle` checkout at the pinned revision. In the repository root run
+Use x86-64 Linux, Bazel 9.3.1, Rust 1.97 and a built [Rattle checkout](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56) next to this repository. Bazel fetches the public [miniz_oxide-rattle](https://github.com/jiayaoqijia/miniz_oxide-rattle/tree/868144478e1e6e6c66d43946e396bb12c7f7e350) at that commit for DEFLATE, and Cargo fetches the comparison's crates at the versions of its lock file. In the repository root run
 
 ```bash
 set -eu
-test "$(git -C "$MINIZ_ROOT" rev-parse HEAD)" = 868144478e1e6e6c66d43946e396bb12c7f7e350
-bazel build --override_module=miniz_oxide_rattle="$MINIZ_ROOT" //...
+bazel build //...
 bazel-bin/example/example
 mkdir -p build
 cargo run --locked --release --manifest-path tests/oracle/Cargo.toml > build/input
@@ -21,7 +20,7 @@ bazel-bin/tests/replay/replay build/input build/output
 cargo run --locked --release --manifest-path tests/oracle/Cargo.toml -- check < build/output
 ```
 
-The [example](example/src/main.rs) writes two records, seeks to the second by name, reads only its prefix and drains the rest to check the checksum. It then checks the first member by index. Link the public target `//zip:zip` in a Rattle binary with a Rust entry point. An external consumer must resolve both `zip_rattle` and `miniz_oxide_rattle` in its own root module. Only the root supplies effective Bazel overrides.
+The [example](example/src/main.rs) writes two records, seeks to the second by name, reads only its prefix and drains the rest to check the checksum. It then checks the first member by index. Link the public target `//zip:zip` in a Rattle binary with a Rust entry point. An external consumer adds `zip_rattle` to its own `MODULE.bazel` with `bazel_dep` and an override that names this checkout, beside `rattle`. The pin of miniz_oxide-rattle is a repository rule, so it holds there too and needs nothing more.
 
 ## Reading and writing
 
